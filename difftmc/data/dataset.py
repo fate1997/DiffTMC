@@ -9,10 +9,10 @@ from torch_geometric.data import Dataset
 from torch_geometric.loader import DataLoader
 from tqdm import tqdm
 
-from dimo.data.featurizer import ComposeFeaturizer
-from dimo.data.mol import Mol
-from dimo.data.rdmol import RDMols
-from dimo.data.util import Normalizer
+from difftmc.data.featurizer import ComposeFeaturizer
+from difftmc.data.mol import Mol
+from difftmc.data.rdmol import RDMols
+from difftmc.data.util import Normalizer
 
 RDLogger.DisableLog('rdApp.*')
 

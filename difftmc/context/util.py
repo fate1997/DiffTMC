@@ -1,7 +1,7 @@
 import typing
 
 if typing.TYPE_CHECKING:
-    from dimo.context.base import ContextModel
+    from difftmc.context.base import ContextModel
 
 
 AVAIL_CONTEXT = {}

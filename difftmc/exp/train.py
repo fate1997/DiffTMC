@@ -7,7 +7,7 @@ import torch
 from torch import nn
 from torch_geometric.loader import DataLoader
 
-from dimo.exp.util import EMA, Queue, gradient_clipping
+from difftmc.exp.util import EMA, Queue, gradient_clipping
 
 
 class Trainer:

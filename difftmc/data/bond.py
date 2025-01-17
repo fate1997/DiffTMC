@@ -2,7 +2,7 @@ from typing import Dict, Tuple
 
 import torch
 
-from dimo.constants import (DOUBLE_BOND_DISTANCE, SINGLE_BOND_DISTANCE,
+from difftmc.constants import (DOUBLE_BOND_DISTANCE, SINGLE_BOND_DISTANCE,
                             TRIPLE_BOND_DISTANCE)
 
 

@@ -5,7 +5,7 @@ import torch
 from torch.distributions import Normal, kl_divergence
 from torch_scatter import scatter_add, scatter_mean
 
-from dimo.noiser import NoiserOutput
+from difftmc.noiser import NoiserOutput
 
 if TYPE_CHECKING:
     from .model import EDM

@@ -3,9 +3,9 @@ from typing import Literal
 import numpy as np
 import torch
 
-from dimo.noiser.base import Noiser, NoiserOutput
-from dimo.noiser.util import clip_noise_schedule
-from dimo.config import register_init_params
+from difftmc.noiser.base import Noiser, NoiserOutput
+from difftmc.noiser.util import clip_noise_schedule
+from difftmc.config import register_init_params
 
 
 def cosine_beta_schedule(

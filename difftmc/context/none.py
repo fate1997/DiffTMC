@@ -1,5 +1,5 @@
-from dimo.context.base import ContextModel
-from dimo.context.util import register
+from difftmc.context.base import ContextModel
+from difftmc.context.util import register
 
 
 @register(name='none')

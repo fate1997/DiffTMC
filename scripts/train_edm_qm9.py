@@ -1,12 +1,12 @@
 import argparse
 
-from dimo.context.util import AVAIL_CONTEXT, get_context_model
-from dimo.data import MolDataset, QM9RDMols
-from dimo.data.distr import NodeDistr
-from dimo.denoiser import EGNNDenoiser
-from dimo.diffusion.edm.model import EDM
-from dimo.exp.train import Trainer
-from dimo.noiser import PredefinedNoiser
+from difftmc.context.util import AVAIL_CONTEXT, get_context_model
+from difftmc.data import MolDataset, QM9RDMols
+from difftmc.data.distr import NodeDistr
+from difftmc.denoiser import EGNNDenoiser
+from difftmc.diffusion.edm.model import EDM
+from difftmc.exp.train import Trainer
+from difftmc.noiser import PredefinedNoiser
 
 
 def parse_args():

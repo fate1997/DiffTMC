@@ -3,9 +3,9 @@ from typing import List
 import torch
 from torch_geometric.data import Batch
 
-from dimo.context.base import ContextModel
-from dimo.context.util import register
-from dimo.data.util import DataLoader, Normalizer
+from difftmc.context.base import ContextModel
+from difftmc.context.util import register
+from difftmc.data.util import DataLoader, Normalizer
 
 
 @register(name='property')

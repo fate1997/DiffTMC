@@ -7,13 +7,13 @@ from torch import nn
 from torch_geometric.data import Batch
 from torch_scatter import scatter_mean
 
-from dimo.data.distr import NodeDistr
-from dimo.denoiser.base import Denoiser
-from dimo.diffusion.edm.loss import EDMLoss
-from dimo.diffusion.edm.sampler import EDMSampler
-from dimo.noiser.base import Noiser
-from dimo.context.base import ContextModel
-from dimo.context.none import NoneContextModel
+from difftmc.data.distr import NodeDistr
+from difftmc.denoiser.base import Denoiser
+from difftmc.diffusion.edm.loss import EDMLoss
+from difftmc.diffusion.edm.sampler import EDMSampler
+from difftmc.noiser.base import Noiser
+from difftmc.context.base import ContextModel
+from difftmc.context.none import NoneContextModel
 
 NormValues = NamedTuple(
     "NormValues", [("p", float), ("x", float), ("n", float)],
@@ -122,8 +122,8 @@ class EDM(nn.Module):
         unique_atom_types = output['unique_atom_types']
         node_distr = output['node_distr']
         norm_values = output['norm_values']
-        noiser_cls = getattr(import_module('dimo.noiser'), output['noiser_cls'])
-        denoiser_cls = getattr(import_module('dimo.denoiser'), output['denoiser_cls'])
+        noiser_cls = getattr(import_module('difftmc.noiser'), output['noiser_cls'])
+        denoiser_cls = getattr(import_module('difftmc.denoiser'), output['denoiser_cls'])
         noiser = noiser_cls(**output['noiser_init_params'])
         denoiser = denoiser_cls(**output['denoiser_init_params'])
         context_model = output.get('context_model', NoneContextModel())

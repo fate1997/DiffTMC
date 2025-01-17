@@ -9,7 +9,7 @@ from rdkit import Chem
 from torch_geometric.data import download_url, extract_zip, extract_gz
 from tqdm import tqdm
 
-from dimo.constants import HAR2EV, KCALMOL2EV
+from difftmc.constants import HAR2EV, KCALMOL2EV
 
 
 @dataclass

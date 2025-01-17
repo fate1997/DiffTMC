@@ -4,8 +4,8 @@ from typing import Optional
 import torch
 from torch_geometric.data import Data
 
-from dimo.data.bond import BondBuilder
-from dimo.data.util import get_sdf_str, get_xyz_str
+from difftmc.data.bond import BondBuilder
+from difftmc.data.util import get_sdf_str, get_xyz_str
 
 
 class Mol(Data):

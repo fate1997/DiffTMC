@@ -10,7 +10,7 @@ from torch_scatter import scatter_mean, scatter_sum
 if TYPE_CHECKING:
     from .model import EDM
 
-from dimo.data.mol import Mol
+from difftmc.data.mol import Mol
 
 
 @dataclass

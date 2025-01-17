@@ -1,8 +1,8 @@
 import torch
 
-from dimo.noiser.submodules import PositiveLinear
-from dimo.noiser.base import Noiser, NoiserOutput
-from dimo.config import register_init_params
+from difftmc.noiser.submodules import PositiveLinear
+from difftmc.noiser.base import Noiser, NoiserOutput
+from difftmc.config import register_init_params
 
 
 @register_init_params

@@ -1,4 +1,4 @@
-# DiMo
+# difftmc
 Diffusion models on molecule
 
 ## Install
@@ -16,7 +16,7 @@ python ./scripts/train_edm_qm9.py
 
 ### Sample
 ```python
-from dimo.diffusion import EDM
+from difftmc.diffusion import EDM
 
 edm = EDM.from_file('path/to/model.pt')
 edm.sample(

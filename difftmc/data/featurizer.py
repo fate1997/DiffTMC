@@ -6,7 +6,7 @@ import torch
 from rdkit import Chem
 from scipy.sparse import coo_matrix
 
-from dimo.constants import DEGREE_CHOICE
+from difftmc.constants import DEGREE_CHOICE
 
 FEATURIZER_REGISTRY: Dict[str, 'Featurizer'] = {}
 

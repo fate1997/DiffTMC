@@ -5,10 +5,10 @@ import torch.nn as nn
 from torch_geometric.nn.resolver import activation_resolver
 from torch_scatter import scatter_mean
 
-from dimo.config import register_init_params
-from dimo.denoiser.submodule import SinEmbedding
-from dimo.denoiser.base import Denoiser
-from dimo.denoiser.util import coord2diff, unsorted_segment_sum
+from difftmc.config import register_init_params
+from difftmc.denoiser.submodule import SinEmbedding
+from difftmc.denoiser.base import Denoiser
+from difftmc.denoiser.util import coord2diff, unsorted_segment_sum
 
 
 class GCL(nn.Module):
