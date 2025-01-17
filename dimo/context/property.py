@@ -1,0 +1,41 @@
+from typing import List
+
+import torch
+from torch_geometric.data import Batch
+
+from dimo.context.base import ContextModel
+from dimo.context.util import register
+from dimo.data.util import DataLoader, Normalizer
+
+
+@register(name='property')
+class PropertyContextModel(ContextModel):
+    def __init__(
+        self, 
+        loader: DataLoader, 
+        prop_ids: List[int]=[0],
+        device: torch.device='cpu',
+    ):
+        y = torch.cat([batch.y[:, prop_ids] for batch in loader], dim=0)
+        y_mean = y.mean(dim=0).to(device)
+        y_std = y.std(dim=0).to(device)
+        self.normalizer = Normalizer(y_mean, y_std)
+        self.min_y = y.min(dim=0).values.to(device)
+        self.max_y = y.max(dim=0).values.to(device)
+        self.prop_ids = prop_ids
+        
+        assert set(prop_ids) <= set(range(y.size(1)))
+
+    def forward(self, batch: Batch) -> torch.Tensor:
+        y = batch.y[:, self.prop_ids]
+        y = self.normalizer.normalize(y)[batch.batch]
+        return y
+
+    @property
+    def context_node_nf(self):
+        return len(self.prop_ids)
+    
+    def sweep(self, num_nodes: int, steps: int = 100) -> torch.Tensor:
+        #! Re-visit if this is necessary
+        min_y_norm = self.normalizer.normalize(self.min_y)
+        max_y_norm = self.normalizer.normalize(self.max_y)
