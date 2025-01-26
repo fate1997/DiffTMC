@@ -5,44 +5,44 @@ from typing import TYPE_CHECKING, List
 import torch
 from torch.nn import functional as F
 from torch.nn.functional import logsigmoid, softplus
-from torch_scatter import scatter_mean, scatter_sum
+from torch_geometric.data import Batch
+from torch_scatter import scatter_add, scatter_sum
+
+from difftmc.data.util import remove_partial_mean_with_mask
 
 if TYPE_CHECKING:
     from .model import EDM
 
-from difftmc.data.mol import Mol
+from difftmc.data.mol import TMC
 
 
 @dataclass
 class EDMSamplerOutput:
     x: torch.Tensor
     pos: torch.Tensor
-    n: torch.Tensor
     batch: torch.Tensor
     traj: dict = None
     
-    def get_mols(self) -> List[Mol]:
+    def get_mols(self) -> List[TMC]:
         num_nodes = scatter_sum(
             torch.ones_like(self.batch), self.batch, dim=0
         )
         x_lst = torch.split(self.x, num_nodes.tolist())
         pos_lst = torch.split(self.pos, num_nodes.tolist())
-        n_lst = torch.split(self.n, num_nodes.tolist())
         return [
-            Mol(x=x, pos=pos, z=n) for x, pos, n in zip(x_lst, pos_lst, n_lst)
+            TMC(x=x, pos=pos) for x, pos in zip(x_lst, pos_lst)
         ]
     
-    def get_traj_mols(self) -> List[List[Mol]]:
+    def get_traj_mols(self) -> List[List[TMC]]:
         num_nodes = scatter_sum(
             torch.ones_like(self.batch), self.batch, dim=0
         )
         traj_mols = []
-        for p, x, n in zip(self.traj['p'], self.traj['x'], self.traj['n']):
+        for p, x in zip(self.traj['p'], self.traj['x']):
             x_lst = torch.split(x, num_nodes.tolist())
             pos_lst = torch.split(p, num_nodes.tolist())
-            n_lst = torch.split(n, num_nodes.tolist())
             traj_mols.append([
-                Mol(x=x, pos=pos, z=n) for x, pos, n in zip(x_lst, pos_lst, n_lst)
+                TMC(x=x, pos=pos) for x, pos in zip(x_lst, pos_lst)
             ])
         return list(map(list, zip(*traj_mols)))
 
@@ -54,66 +54,66 @@ class EDMSampler:
     @torch.no_grad()
     def sample(
         self, 
-        num_samples: int,
+        data: TMC,
         context: torch.Tensor = None,
     ):
         model = self.model
         device = next(model.parameters()).device
-
-        # 1. Sample the number of nodes for each molecule
-        num_nodes = model.node_distr.sample(num_samples).to(device)
-        total_nodes = num_nodes.sum().item()
-        batch = torch.repeat_interleave(
-            torch.arange(num_samples, device=device), num_nodes
-        )
-        edge_index = self._build_fully_connected_edges(num_nodes)
+        batch = data.batch
+        ligand_mask = data.ligand_mask
+        batch_size = data.batch.max().item() + 1
         
-        # 2. Sample noise at t = T
-        p_eps = torch.randn((total_nodes, 3), device=device)
-        p_center = scatter_mean(p_eps, batch, dim=0)
-        p = p_eps - p_center[batch]
-        n_eps = torch.randn((total_nodes, 1), device=device)
-        x_eps = torch.randn((total_nodes, model.num_atom_types), device=device)
-        xn = torch.cat([x_eps, n_eps], dim=1)
+        # 1. Normalize p, x, n
+        p = data.pos / model.norm_values.p
+        x = data.x / model.norm_values.x
+        px = torch.cat([p, x], dim=1)
+        assert scatter_add(p*(1-ligand_mask), batch, dim=0).mean() < 1e-5
+        
+        # 2. Sample p(z_T)
+        p_mean = scatter_add(p * (1 - ligand_mask), batch, dim=0) / \
+                 scatter_add((1 - ligand_mask), batch, dim=0)
+        x_mean = torch.zeros((batch_size, x.size(-1)),device=x.device)
+        mu_px = torch.cat([p_mean, x_mean], dim=1)[batch]
+        sigma = torch.ones((batch_size, 1), device=x.device)
+        z = self.sample_normal(mu_px, ligand_mask, sigma, batch)
+        z = px * (1 - ligand_mask) + z * ligand_mask
+        p, x = z.split([3, model.num_atom_types], dim=1) # at t=T
 
         # 3. Sample p(z_s|z_t) iteratively from t = T to t = 0
         traj = {
-            'p': [p_eps * model.norm_values.p], 
-            'x': [F.one_hot((x_eps * model.norm_values.x).argmax(dim=1))], 
-            'n': [n_eps * model.norm_values.n],
+            'p': [p * model.norm_values.p], 
+            'x': [F.one_hot((x * model.norm_values.x).argmax(dim=1))], 
         }
-        for s in reversed(range(model.timesteps)):
-            s = torch.full((num_samples, 1), fill_value=s, device=device)
+        for s in reversed(range(0, model.timesteps)):
+            s = torch.full((batch_size, 1), fill_value=s, device=device)
             t = s + 1
             s = s / model.timesteps
             t = t / model.timesteps
-            p, xn, traj_s = self._sample_zs(s, t, p, xn, edge_index, batch, context)
-            x, n = traj_s['xn'].split([model.num_atom_types, 1], dim=1)
-            x = F.one_hot(torch.argmax(x, dim=1), model.num_atom_types)
-            traj['p'].append(traj_s['p'] * model.norm_values.p)
-            traj['x'].append(x * model.norm_values.x)
-            traj['n'].append(n * model.norm_values.n)
+            p, x = self._sample_zs(s, t, p, x, batch, ligand_mask, context)
+            assert scatter_add(p*(1-ligand_mask), batch, dim=0).mean() < 1e-5
+            x_traj = F.one_hot(torch.argmax(x, dim=1), model.num_atom_types)
+            traj['p'].append(p * model.norm_values.p)
+            traj['x'].append(x_traj * model.norm_values.x)
         
         # 4. Sample x from p(x|z_0)
-        p, x, n = self._sample_x(p, xn, edge_index, batch, context)
+        p, x= self._sample_x(p, x, batch, ligand_mask, context)
         traj['p'].append(p)
         traj['x'].append(x)
-        traj['n'].append(n)
         
-        return EDMSamplerOutput(x=x, pos=p, n=n, batch=batch, traj=traj)
+        return EDMSamplerOutput(x=x, pos=p, batch=batch, traj=traj)
 
     def _sample_zs(
         self,
         s: torch.Tensor,
         t: torch.Tensor,
         p: torch.Tensor,
-        xn: torch.Tensor,
-        edge_index: torch.Tensor,
+        x: torch.Tensor,
         batch: torch.Tensor,
+        ligand_mask: torch.Tensor,
         context: torch.Tensor = None,
     ):
         model = self.model
-        device = p.device
+        z = torch.cat([p, x], dim=1)
         
         noise_s = model.noiser.forward_batch(s, batch)
         noise_t = model.noiser.forward_batch(t, batch)
@@ -130,53 +130,58 @@ class EDMSampler:
 
         # 3. Calculate mu and sigma for p(z_s|z_t)
         # See Eq. (29) in https://arxiv.org/abs/2107.00630
-        p_eps, xn_eps = model.denoiser(t, p, xn, edge_index, context, batch)
-        z_eps = torch.cat([p_eps, xn_eps], dim=1)
-        z = torch.cat([p, xn], dim=1)
-        mu = z / alpha_ts - (sigma_ts2 / alpha_ts / sigma_t) * z_eps
+        p_eps_hat, x_eps_hat = model.denoiser(
+            t, p, x, atom_mask=ligand_mask, context=context, batch=batch
+        )
+        p_eps_hat = p_eps_hat * ligand_mask
+        x_eps_hat = x_eps_hat * ligand_mask
+
+        z_eps_hat = torch.cat([p_eps_hat, x_eps_hat], dim=1)
+        mu = z / alpha_ts - (sigma_ts2 / alpha_ts / sigma_t) * z_eps_hat
         sigma = sigma_ts * sigma_s / sigma_t
         
-        p_noise = torch.randn(p.size(), device=device)
-        p_center = scatter_mean(p_noise, batch, dim=0)
-        p_noise -= p_center[batch]
-        xn_noise = torch.randn(xn.size(), device=device)
-        noise = torch.cat([p_noise, xn_noise], dim=1)
-        z_s = mu + sigma * noise
+        z_s = self.sample_normal(mu, ligand_mask, sigma, batch)
+        z_s = z * (1 - ligand_mask) + z_s * ligand_mask
         
-        p_zs, xn_zs = z_s.split([p.size(1), xn.size(1)], dim=1)
-        p_zs_center = scatter_mean(p_zs, batch, dim=0)
-        p_zs -= p_zs_center[batch]
-        return p_zs, xn_zs, {'p': p_eps, 'xn': xn_eps}
+        p_zs, x_zs = z_s.split([p.size(1), x.size(1)], dim=1)
+
+        return p_zs, x_zs
     
     def _sample_x(
         self,
         p: torch.Tensor,
-        xn: torch.Tensor,
-        edge_index: torch.Tensor,
+        x: torch.Tensor,
         batch: torch.Tensor,
+        ligand_mask: torch.Tensor,
         context: torch.Tensor = None,
     ):
         model = self.model
         device = p.device
         batch_size = batch.max().item() + 1
+        px = torch.cat([p, x], dim=1)
+        
         zeros = torch.zeros(batch_size, 1, device=device)
         zero_output = model.noiser.forward_batch(zeros, batch)
-        p_eps, xn_eps = model.denoiser(zeros, p, xn, edge_index, context, batch)
+        p_eps_hat, x_eps_hat = model.denoiser(
+            zeros, p, x, atom_mask=ligand_mask, context=context, batch=batch
+        )
+        px_eps_hat = torch.cat([p_eps_hat, x_eps_hat], dim=1)
+        px_eps_hat *= ligand_mask
         
-        mu_x = 1 / zero_output.alpha * (p - zero_output.sigma * p_eps)
+        mu_x = 1 / zero_output.alpha * (px - zero_output.sigma * px_eps_hat)
         sigma_x = torch.exp(zero_output.gamma * 0.5) # EDM Eq. (19)
-        p_noise = model.sample_pos_noise(p.size(), device, batch=batch)
-        p_rec = mu_x + sigma_x * p_noise
+        px_eps = self.sample_normal(mu_x, ligand_mask, sigma_x, batch)
+        px = px_eps * ligand_mask + px * (1 - ligand_mask)
+        
+        p, x = px.split([p.size(1), x.size(1)], dim=1)
         
         # Un-normalize p, x, n
-        p = p_rec * model.norm_values.p
-        x, n = xn.split([model.num_atom_types, 1], dim=1)
-        x *= model.norm_values.x
-        n *= model.norm_values.n
+        p = p * model.norm_values.p
+        x = x * model.norm_values.x
         
         x = F.one_hot(torch.argmax(x, dim=1), model.num_atom_types)
         
-        return p, x, n
+        return p, x
     
     def _build_fully_connected_edges(self, num_nodes: torch.Tensor):
         edge_index = []
@@ -191,3 +196,8 @@ class EDMSampler:
         forward_edges = torch.stack(edge_index).T
         reversed_edges = torch.stack([forward_edges[1], forward_edges[0]])
         return torch.cat([forward_edges, reversed_edges], dim=1)
+    
+    def sample_normal(self, mu_pxn, ligand_diff, sigma, batch_seg):
+        pxn_noise = torch.randn_like(mu_pxn) * ligand_diff
+        out_pxn = mu_pxn + sigma[batch_seg] * pxn_noise
+        return out_pxn

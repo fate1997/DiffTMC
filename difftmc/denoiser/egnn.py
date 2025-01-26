@@ -4,11 +4,14 @@ import torch
 import torch.nn as nn
 from torch_geometric.nn.resolver import activation_resolver
 from torch_scatter import scatter_mean
+from torch_geometric.nn import radius_graph
+
 
 from difftmc.config import register_init_params
-from difftmc.denoiser.submodule import SinEmbedding
+from difftmc.denoiser.submodule import SinEmbedding, DenseLayer
 from difftmc.denoiser.base import Denoiser
 from difftmc.denoiser.util import coord2diff, unsorted_segment_sum
+from difftmc.data.util import remove_partial_mean_with_mask
 
 
 class GCL(nn.Module):
@@ -20,30 +23,27 @@ class GCL(nn.Module):
         edges_in_d: int = 0, 
         nodes_att_dim: int = 0, 
         act_fn: str = 'silu', 
-        attention: bool = False
+        attention: bool = False,
+        normal_factor: float = 100.0
     ):
         super(GCL, self).__init__()
         input_edge = input_nf * 2
         self.attention = attention
-        
-        act_fn = activation_resolver(act_fn)
+        self.normal_factor = normal_factor
 
         self.edge_mlp = nn.Sequential(
-            nn.Linear(input_edge + edges_in_d, hidden_nf),
-            act_fn,
-            nn.Linear(hidden_nf, hidden_nf),
-            act_fn,
+            DenseLayer(input_edge + edges_in_d, hidden_nf, activation=act_fn),
+            nn.BatchNorm1d(hidden_nf),
+            DenseLayer(hidden_nf, hidden_nf, activation=act_fn)
         )
 
+        node_in_dim = hidden_nf + input_nf + nodes_att_dim
         self.node_mlp = nn.Sequential(
-            nn.Linear(hidden_nf + input_nf + nodes_att_dim, hidden_nf),
-            act_fn,
-            nn.Linear(hidden_nf, output_nf))
+            DenseLayer(node_in_dim, hidden_nf, activation=act_fn),
+            DenseLayer(hidden_nf, output_nf))
 
         if self.attention:
-            self.att_mlp = nn.Sequential(
-                nn.Linear(hidden_nf, 1),
-                nn.Sigmoid())
+            self.att_mlp = nn.Sequential(nn.Linear(hidden_nf, 1), nn.Sigmoid())
 
     def edge_model(self, source, target, edge_attr):
         if edge_attr is None:
@@ -64,6 +64,7 @@ class GCL(nn.Module):
     def node_model(self, x, edge_index, edge_attr, node_attr):
         row, _ = edge_index
         agg = unsorted_segment_sum(edge_attr, row, num_segments=x.size(0))
+        agg = agg / self.normal_factor
         if node_attr is not None:
             agg = torch.cat([x, agg, node_attr], dim=1)
         else:
@@ -98,21 +99,23 @@ class GCL_Equivariant(nn.Module):
         edges_in_d: int = 1, 
         act_fn: str = 'silu', 
         tanh: bool = False, 
-        coords_range: float = 10.0
+        coords_range: float = 10.0,
+        nomal_factor: float = 100.0
     ):
         super(GCL_Equivariant, self).__init__()
         
         self.tanh = tanh
         self.coords_range = coords_range
+        self.normal_factor = nomal_factor
         input_edge = hidden_nf * 2 + edges_in_d
         layer = nn.Linear(hidden_nf, 1, bias=False)
         torch.nn.init.xavier_uniform_(layer.weight, gain=0.001)
         
         self.coord_mlp = nn.Sequential(
-            nn.Linear(input_edge, hidden_nf),
-            activation_resolver(act_fn),
-            nn.Linear(hidden_nf, hidden_nf),
-            activation_resolver(act_fn),
+            DenseLayer(input_edge, hidden_nf, activation=act_fn),
+            nn.BatchNorm1d(hidden_nf),
+            DenseLayer(hidden_nf, hidden_nf, activation=act_fn),
+            nn.BatchNorm1d(hidden_nf),
             layer)
 
     def forward(
@@ -121,7 +124,8 @@ class GCL_Equivariant(nn.Module):
         coord: torch.Tensor, 
         edge_index: torch.Tensor, 
         coord_diff: torch.Tensor, 
-        edge_attr: torch.Tensor = None
+        edge_attr: torch.Tensor = None,
+        atom_mask: torch.Tensor = None
     ) -> torch.Tensor:
         row, col = edge_index
         input_tensor = torch.cat([h[row], h[col], edge_attr], dim=1)
@@ -132,6 +136,9 @@ class GCL_Equivariant(nn.Module):
             trans = coord_diff * self.coord_mlp(input_tensor)
 
         agg = unsorted_segment_sum(trans, row, num_segments=coord.size(0))
+        agg = agg / self.normal_factor
+        if atom_mask is not None:
+            agg = agg * atom_mask
         coord = coord + agg
 
         return coord
@@ -149,6 +156,7 @@ class EquivariantBlock(nn.Module):
         coords_range: float = 15, 
         norm_constant: float = 1, 
         sin_embedding: nn.Module = None,
+        normal_factor: float = 100.0
     ):
         super(EquivariantBlock, self).__init__()
         self.hidden_nf = hidden_nf
@@ -157,6 +165,7 @@ class EquivariantBlock(nn.Module):
         self.norm_diff = norm_diff
         self.norm_constant = norm_constant
         self.sin_embedding = sin_embedding
+        self.normal_factor = normal_factor
         
         edge_feat_nf += 1 # Distance
 
@@ -168,13 +177,15 @@ class EquivariantBlock(nn.Module):
                 edges_in_d=edge_feat_nf, 
                 act_fn=act_fn, 
                 attention=attention,
+                normal_factor=self.normal_factor
             ))
         self.add_module("gcl_equiv", GCL_Equivariant(
             hidden_nf, 
             edges_in_d=edge_feat_nf, 
             act_fn=act_fn, 
             tanh=tanh,
-            coords_range=self.coords_range_layer
+            coords_range=self.coords_range_layer,
+            nomal_factor=self.normal_factor
         ))
 
     def forward(
@@ -182,7 +193,8 @@ class EquivariantBlock(nn.Module):
         h: torch.Tensor, 
         x: torch.Tensor, 
         edge_index: torch.Tensor, 
-        edge_attr: torch.Tensor = None
+        edge_attr: torch.Tensor = None,
+        atom_mask: torch.Tensor = None
     ):
         distances, coord_diff = coord2diff(x, edge_index, self.norm_constant)
         if self.sin_embedding is not None:
@@ -191,7 +203,7 @@ class EquivariantBlock(nn.Module):
         
         for i in range(0, self.n_layers):
             h, _ = self._modules["gcl_%d" % i](h, edge_index, edge_attr)
-        x = self._modules["gcl_equiv"](h, x, edge_index, coord_diff, edge_attr)
+        x = self._modules["gcl_equiv"](h, x, edge_index, coord_diff, edge_attr, atom_mask=atom_mask)
 
         return h, x
 
@@ -210,6 +222,7 @@ class EGNN(nn.Module):
         norm_constant: float = 1, 
         inv_sublayers: int = 2,
         sin_embedding: bool = False,
+        normal_factor: float = 100.0
     ):
         super(EGNN, self).__init__()
         if out_node_nf is None:
@@ -218,6 +231,7 @@ class EGNN(nn.Module):
         self.n_layers = n_layers
         self.coords_range_layer = float(coords_range / n_layers)
         self.norm_diff = norm_diff
+        self.normal_factor = normal_factor
 
         if sin_embedding:
             self.sin_embedding = SinEmbedding()
@@ -226,8 +240,8 @@ class EGNN(nn.Module):
             self.sin_embedding = None
             edge_feat_nf = 1
 
-        self.embedding = nn.Linear(in_node_nf, self.hidden_nf)
-        self.embedding_out = nn.Linear(self.hidden_nf, out_node_nf)
+        self.embedding = DenseLayer(in_node_nf, self.hidden_nf, activation=act_fn)
+        self.embedding_out = DenseLayer(self.hidden_nf, out_node_nf)
         for i in range(0, n_layers):
             self.add_module("e_block_%d" % i, EquivariantBlock(
                 hidden_nf, 
@@ -239,7 +253,8 @@ class EGNN(nn.Module):
                 tanh=tanh,
                 coords_range=coords_range, 
                 norm_constant=norm_constant,
-                sin_embedding=self.sin_embedding
+                sin_embedding=self.sin_embedding,
+                normal_factor=self.normal_factor
             ))
 
     def forward(
@@ -247,13 +262,14 @@ class EGNN(nn.Module):
         h: torch.Tensor, 
         x: torch.Tensor, 
         edge_index: torch.Tensor, 
+        atom_mask: torch.Tensor = None
     ):
         distances, _ = coord2diff(x, edge_index)
         if self.sin_embedding is not None:
             distances = self.sin_embedding(distances)
         h = self.embedding(h)
         for i in range(0, self.n_layers):
-            h, x = self._modules["e_block_%d" % i](h, x, edge_index, distances)
+            h, x = self._modules["e_block_%d" % i](h, x, edge_index, distances, atom_mask=atom_mask)
         h = self.embedding_out(h)
         return h, x
 
@@ -272,6 +288,7 @@ class EGNNDenoiser(Denoiser):
         norm_constant: float = 0,
         inv_sublayers: int = 2, 
         sin_embedding: bool = False, 
+        normal_factor: float = 100.0
     ):
         super().__init__()
         self.egnn = EGNN(
@@ -284,6 +301,7 @@ class EGNNDenoiser(Denoiser):
             norm_constant=norm_constant,
             inv_sublayers=inv_sublayers, 
             sin_embedding=sin_embedding,
+            normal_factor=normal_factor
         )
         self.in_node_nf = in_node_nf
         self.context_node_nf = context_node_nf
@@ -293,7 +311,8 @@ class EGNNDenoiser(Denoiser):
         t: torch.Tensor, 
         x: torch.Tensor, 
         h: torch.Tensor,
-        edge_index: torch.Tensor,
+        edge_index: torch.Tensor = None,
+        atom_mask: torch.Tensor = None,
         context: torch.Tensor = None,
         batch: torch.Tensor = None,
     ) -> Tuple[torch.Tensor, torch.Tensor]:
@@ -303,24 +322,29 @@ class EGNNDenoiser(Denoiser):
             x: Positions. [n_nodes, 3]
             h: Features. [n_nodes, h_dims]
             edge_index: [2, n_edges]
+            atom_mask: [n_nodes]
             context: [batch_size, context_node_nf]
             batch: [n_nodes]
         """
+        # print('before', scatter_mean(x*(1-atom_mask), batch, dim=0).mean())
         # 1. Concatenate time and context (if provided) to h
         if batch is None:
             batch = torch.zeros(x.shape[0], dtype=torch.long, device=x.device)
         h = torch.cat([h, t[batch]], dim=1)
         if context is not None:
             h = torch.cat([h, context], dim=1)
+        if edge_index is None:
+            edge_index = radius_graph(x, r=1e+50, batch=batch, max_num_neighbors=100)
 
         # 2. Forward pass through EGNN
-        h_final, x_final = self.egnn(h, x, edge_index)
+        h_final, x_final = self.egnn(h, x, edge_index, atom_mask=atom_mask)
         
         # 3. Post-process outputs
         if context is not None:
             h_final = h_final[:, :-self.context_node_nf]
         h_final = h_final[:, :-1]
         x_final = x_final - x
-        x_final -= scatter_mean(x_final, batch, dim=0)[batch]
+        # print(f'before: {scatter_mean(x*(1-atom_mask), batch, dim=0).mean().item():.4f}'
+        #       f' after: {scatter_mean(x_final*(1-atom_mask), batch, dim=0).mean().item():.4f}')
 
         return x_final, h_final

@@ -1,7 +1,7 @@
 import argparse
 
 from difftmc.context.util import AVAIL_CONTEXT, get_context_model
-from difftmc.data import MolDataset, QM9RDMols
+from difftmc.data import TMCDataset
 from difftmc.data.distr import NodeDistr
 from difftmc.denoiser import EGNNDenoiser
 from difftmc.diffusion.edm.model import EDM
@@ -28,17 +28,18 @@ def main():
     args = parse_args()
     
     # 1. Load dataset
-    rdmols = QM9RDMols.load('datasets')
-    dataset = MolDataset(
-        rdmols, 
-        ['x', 'pos', 'fully_connected_edges', 'z'], 
-        processed_path='datasets/qm9.pt', 
-        force_reload=True,
-        remove_hydrogens=False
-    )
+    dataset = TMCDataset('datasets',
+                     ['x', 'pos', 'z'], 
+                    processed_path='datasets/tmqm/tmQM_oct.pt', 
+                    force_reload=False,
+                    remove_hydrogens=True,
+                    n_samples=-1,
+                    bonded_oct=True,
+                    metal_type=['Fe'])
+    dataset.to_oneligand_task()
     train_loader, _, _ = dataset.get_loaders(batch_size=64, 
-                                             n_train=10000, 
-                                             n_val=10000)
+                                             n_train=int(len(dataset) * 0.8), 
+                                             n_val=int(len(dataset) * 0.1))
     # 2. Define model
     node_distr = NodeDistr.from_dataset(dataset)
     noiser = PredefinedNoiser('polynomial', 1000, 1e-5, 2)
@@ -49,16 +50,16 @@ def main():
         device=args.device
     )
     denoiser = EGNNDenoiser(
-        in_node_nf=dataset.num_node_features + 2,
+        in_node_nf=dataset.num_node_features + 1,
         context_node_nf=context_model.context_node_nf,
-        hidden_nf=256,
-        n_layers=9,
+        hidden_nf=128,
+        n_layers=6,
         attention=True,
         tanh=True,
         inv_sublayers=1,
         norm_constant=1
     )
-    edm = EDM(noiser, denoiser, context_model, 1000, node_distr, (1, 4, 10))
+    edm = EDM(noiser, denoiser, context_model, 1000, node_distr, (1, 4, 10), dataset.unique_atom_nums)
     
     # 3. Train model
     trainer = Trainer(

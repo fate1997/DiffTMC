@@ -48,7 +48,7 @@ class EDM(nn.Module):
     @torch.no_grad()
     def sample(
         self, 
-        num_samples: int,
+        data,
         context: torch.Tensor = None,
         xyz_folder: str = None,
         sdf_folder: str = None,
@@ -56,7 +56,7 @@ class EDM(nn.Module):
         """Sample molecules from the EDM model.
         """
         sampler = EDMSampler(self)
-        out = sampler.sample(num_samples, context)
+        out = sampler.sample(data, context)
         mols = out.get_mols()
         if xyz_folder is not None:
             os.makedirs(xyz_folder, exist_ok=True)
@@ -81,13 +81,13 @@ class EDM(nn.Module):
         context = self.context_model.forward(batch)
         return loss_fn(
             x=batch.x,
-            n=batch.z,
             p=batch.pos,
             edge_index=batch.edge_index,
             batch=batch.batch,
             context=context,
             mode=mode,
             return_parts=return_parts,
+            atom_mask=batch.ligand_mask
         )
     
     @staticmethod

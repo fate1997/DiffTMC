@@ -5,7 +5,7 @@ import numpy as np
 import torch
 from torch.distributions import Categorical
 
-from .dataset import MolDataset
+from .dataset import TMCDataset
 
 
 class NodeDistr:
@@ -27,7 +27,7 @@ class NodeDistr:
         self.nodes2idx = nodes2idx
     
     @classmethod
-    def from_dataset(cls, dataset: MolDataset) -> 'NodeDistr':
+    def from_dataset(cls, dataset: TMCDataset) -> 'NodeDistr':
         num_nodes = [data.num_nodes for data in dataset]
         histogram = Counter(num_nodes)
         return cls(dict(histogram))

@@ -8,7 +8,7 @@ from difftmc.data.bond import BondBuilder
 from difftmc.data.util import get_sdf_str, get_xyz_str
 
 
-class Mol(Data):
+class TMC(Data):
     def __init__(
         self,
         x: Optional[torch.Tensor] = None,
@@ -17,23 +17,26 @@ class Mol(Data):
         y: Optional[torch.Tensor] = None,
         pos: Optional[torch.Tensor] = None,
         desc: Optional[torch.Tensor] = None,
-        smiles: Optional[str] = None,
         name: Optional[str] = None,
         z: Optional[torch.Tensor] = None,
+        ligand_group: Optional[torch.Tensor] = None,
+        metal_idx: int = 0,
+        ligand_mask: Optional[torch.Tensor] = None,
         **kwargs
     ):
-        super(Mol, self).__init__(x, edge_index, edge_attr, y, pos, **kwargs)
+        super(TMC, self).__init__(x, edge_index, edge_attr, y, pos, **kwargs)
         
         if desc is not None:
             self.desc = desc 
-        if smiles is not None:
-            self.smiles = smiles
         if name is not None:
             self.name = name
         if z is not None:
             self.z = z
         if y is not None and y.dim() == 1:
             self.y = y.unsqueeze(0)
+        self.ligand_group = ligand_group
+        self.metal_idx = metal_idx
+        self.ligand_mask = ligand_mask
     
     def write(self, path: str, **atom_num_kwargs) -> str:
         atom_num = self._get_atom_num(**atom_num_kwargs)
@@ -69,7 +72,7 @@ class Mol(Data):
     def alive_attrs(self):
         alive_attr = []
         all_attr = ['x', 'edge_index', 'edge_attr', 'y', 'pos', 
-                     'desc', 'smiles', 'name', 'z']
+                     'desc', 'name', 'z', 'lig_group', 'metal_idx', 'ligand_mask']
         for attr in all_attr:
             if getattr(self, attr, None) is not None:
                 alive_attr.append(attr)

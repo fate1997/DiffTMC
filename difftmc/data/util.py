@@ -1,4 +1,5 @@
 from typing import List
+from torch_scatter import scatter_add
 
 import numpy as np
 import torch
@@ -115,3 +116,13 @@ class Normalizer:
     
     def denormalize(self, y: torch.Tensor) -> torch.Tensor:
         return y * self.std + self.mean
+
+
+def remove_partial_mean_with_mask(x, center_of_mass_mask,batch_seg):
+    """
+    Subtract center of mass of context from coordinates for all atoms.
+    """
+    x_masked = x * center_of_mass_mask
+    mean=scatter_add(x_masked,batch_seg,dim=0)/scatter_add(center_of_mass_mask, batch_seg, dim=0).view(-1,1)
+    x = x - mean[batch_seg]
+    return x
