@@ -22,7 +22,7 @@ def parse_args():
     parser.add_argument('--prop-ids', type=int, nargs='+', default=[0])
     parser.add_argument('--device', type=str, default='cuda')
     parser.add_argument('--remove-hydrogens', action='store_true')
-    parser.add_argument('--metal', nargs='+', default=['Fe'])
+    parser.add_argument('--metal', nargs='+', default=None)
     parser.add_argument('--processed-path', type=str, default='datasets/tmqm/tmQM.pt')
     parser.add_argument('--bonded-oct', action='store_true')
     return parser.parse_args()
@@ -57,7 +57,7 @@ def main():
     denoiser = GVPDenoiser(
         in_node_nf=dataset.num_node_features + 1,
         context_node_nf=context_model.context_node_nf,
-        hidden_nf=32,
+        hidden_nf=192,
         n_layers=5,
         attention=True,
     )

@@ -104,8 +104,6 @@ class TMCDataset(Dataset):
             if mol is None:
                 skip_register['none_mol'] += 1
                 continue
-            if self.remove_hydrogens:
-                mol = Chem.RemoveHs(mol)
                 
             mol3d = mol3D()
             mol3d.readfromstring(xyz)

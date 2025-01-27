@@ -56,6 +56,9 @@ class TMC(Data):
             f.write(content)
         return content
     
+    def remove_hydrogen(self):
+        pass
+    
     def _get_atom_num(
         self, 
         from_attr: str = 'x',
