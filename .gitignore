@@ -2,6 +2,7 @@
 # Ignore dataset folders (e.g., qm9)
 datasets/
 results/
+*.pbs
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
