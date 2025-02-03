@@ -1,10 +1,20 @@
 from typing import List
+from rdkit import Chem
 
 
 HAR2EV: float = 27.211386246
 KCALMOL2EV: float = 0.04336414
 
 DEGREE_CHOICE: List[int] = [0, 1, 2, 3, 4]
+
+BOND_ORDER_MAP = [
+    None, 
+    Chem.rdchem.BondType.SINGLE, 
+    Chem.rdchem.BondType.DOUBLE, 
+    Chem.rdchem.BondType.TRIPLE,
+    Chem.rdchem.BondType.AROMATIC, 
+    None
+] 
 
 # Bond lengths from:
 # http://www.wiredchemist.com/chemistry/data/bond_energies_lengths.html

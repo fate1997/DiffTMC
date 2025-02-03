@@ -22,6 +22,7 @@ class EDMSamplerOutput:
     pos: torch.Tensor
     batch: torch.Tensor
     traj: dict = None
+    metadata: dict = None
     
     def get_mols(self) -> List[TMC]:
         num_nodes = scatter_sum(
@@ -29,6 +30,16 @@ class EDMSamplerOutput:
         )
         x_lst = torch.split(self.x, num_nodes.tolist())
         pos_lst = torch.split(self.pos, num_nodes.tolist())
+        if self.metadata is not None:
+            metal_idx = self.metadata['metal_idx']
+            z = self.metadata['z']
+            ligand_mask = self.metadata['ligand_mask']
+            z_lst = torch.split(z, num_nodes.tolist())
+            ligand_mask_lst = torch.split(ligand_mask, num_nodes.tolist())
+            return [
+                TMC(x=x, pos=pos, z=z, metal_idx=0, ligand_mask=ligand_mask) 
+                for x, pos, z, ligand_mask in zip(x_lst, pos_lst, z_lst, ligand_mask_lst)
+            ]
         return [
             TMC(x=x, pos=pos) for x, pos in zip(x_lst, pos_lst)
         ]
@@ -100,7 +111,12 @@ class EDMSampler:
         traj['p'].append(p)
         traj['x'].append(x)
         
-        return EDMSamplerOutput(x=x, pos=p, batch=batch, traj=traj)
+        metadata = {
+            'ligand_mask': ligand_mask,
+            'metal_idx': data.metal_idx,
+            'z': data.z,
+        }
+        return EDMSamplerOutput(x=x, pos=p, batch=batch, traj=traj, metadata=metadata)
 
     def _sample_zs(
         self,

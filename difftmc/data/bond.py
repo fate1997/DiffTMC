@@ -1,9 +1,15 @@
+import tempfile
 from typing import Dict, Tuple
 
+import numpy as np
 import torch
+from openbabel import openbabel
+from rdkit import Chem
+from scipy.sparse import coo_matrix
 
 from difftmc.constants import (DOUBLE_BOND_DISTANCE, SINGLE_BOND_DISTANCE,
-                            TRIPLE_BOND_DISTANCE)
+                               TRIPLE_BOND_DISTANCE)
+from difftmc.data.util import get_xyz_str
 
 
 class BondBuilder:
@@ -74,3 +80,36 @@ class BondBuilder:
                 return 1
         
         return 0
+
+
+class OBBondBuilder:
+    def __init__(self):
+        pass
+
+    def __call__(
+        self,
+        atom_num: torch.Tensor,
+        pos: torch.Tensor,
+    ) -> Tuple[torch.Tensor, torch.Tensor]:
+        
+        with tempfile.NamedTemporaryFile(suffix='.xyz') as tmp:
+            tmp_file = tmp.name
+            # Write xyz file
+            with open(tmp_file, 'w') as f:
+                f.write(get_xyz_str(atom_num, pos))
+
+            # Convert to sdf file with openbabel
+            # openbabel will add bonds
+            obConversion = openbabel.OBConversion()
+            obConversion.SetInAndOutFormats("xyz", "sdf")     
+            ob_mol = openbabel.OBMol()
+            obConversion.ReadFile(ob_mol, f'{tmp_file}')
+            obConversion.WriteFile(ob_mol, f'{tmp_file}.sdf')
+            # Read sdf file with RDKit
+            tmp_mol = Chem.SDMolSupplier(f'{tmp_file}.sdf', sanitize=False)[0]
+        
+        adj = Chem.GetAdjacencyMatrix(tmp_mol, useBO=True)
+        coo_adj = coo_matrix(adj)
+        bond_index = torch.from_numpy(np.array([coo_adj.row, coo_adj.col], dtype=np.int64))
+        bond_order = torch.from_numpy(coo_adj.data)
+        return bond_index, bond_order
