@@ -127,7 +127,7 @@ class TMCDataset(Dataset):
                 symbols = [mol.GetAtomWithIdx(int(i)).GetSymbol() for i in lig]
                 uniqe_atom_symbol.update(symbols)
             unique_atom_num = list(map(Chem.GetPeriodicTable().GetAtomicNumber, uniqe_atom_symbol))
-            unique_atom_num += [mol.GetAtomWithIdx(metal[0]).GetAtomicNum()]
+            # unique_atom_num += [mol.GetAtomWithIdx(metal[0]).GetAtomicNum()]
             if self.ligatom_type is not None:
                 if not uniqe_atom_symbol.issubset(self.ligatom_type):
                     skip_register['ligatom_type'] += 1

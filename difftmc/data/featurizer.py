@@ -77,9 +77,10 @@ class AtomFeaturizer(Featurizer):
         unique_atom_nums: List[int],
     ) -> torch.Tensor:
         atom_nums = [atom.GetAtomicNum() for atom in rdmol.GetAtoms()]
-        indices = [unique_atom_nums.index(num) for num in atom_nums]
+        indices = [unique_atom_nums.index(num) if num in unique_atom_nums else \
+                   len(unique_atom_nums) for num in atom_nums]
         atom_nums, indices = torch.tensor(atom_nums), torch.tensor(indices)
-        onehot = torch.zeros(len(atom_nums), len(unique_atom_nums)).to(int)
+        onehot = torch.zeros(len(atom_nums), len(unique_atom_nums) + 1, dtype=torch.int)
         onehot.scatter_(1, indices.unsqueeze(1), 1)
         return onehot
     
