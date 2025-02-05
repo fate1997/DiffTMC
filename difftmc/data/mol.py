@@ -31,10 +31,8 @@ class TMC(Data):
     ):
         super(TMC, self).__init__(x, edge_index, edge_attr, y, pos, **kwargs)
         
-        if desc is not None:
-            self.desc = desc 
-        if name is not None:
-            self.name = name 
+        self.desc = desc 
+        self.name = name 
         if y is not None and y.dim() == 1:
             self.y = y.unsqueeze(0)
         self.z = z
@@ -63,13 +61,16 @@ class TMC(Data):
     def remove_hydrogen(self):
         notH_mask = self.z != 1
         notH_ids = torch.where(notH_mask)[0]
-        edge_index, edge_attr = subgraph(
-            notH_ids, self.edge_index, self.edge_attr, relabel_nodes=True
-        )
+        if self.edge_index is not None:
+            edge_index, edge_attr = subgraph(
+                notH_ids, self.edge_index, self.edge_attr, relabel_nodes=True
+            )
+        else:
+            edge_index, edge_attr = None, None
         pos = self.pos[notH_mask]
         z = self.z[notH_mask]
         x = self.x[notH_mask]
-        if self.ligand_mask is not None:
+        if getattr(self, 'ligand_mask', None) is not None:
             ligand_mask = self.ligand_mask[notH_mask]
         else:
             ligand_mask = None
@@ -77,9 +78,11 @@ class TMC(Data):
             ligand_group = self.ligand_group[notH_mask]
         else:
             ligand_group = None
+        desc = getattr(self, 'desc', None)
+        name = getattr(self, 'name', None)
         return TMC(
             x=x, edge_index=edge_index, edge_attr=edge_attr, pos=pos, z=z, 
-            desc=self.desc, name=self.name, y=self.y, ligand_group=ligand_group, 
+            desc=desc, name=name, y=self.y, ligand_group=ligand_group, 
             metal_idx=self.metal_idx, ligand_mask=ligand_mask
         )
     
@@ -141,13 +144,12 @@ class TMC(Data):
                 )
                 if attr == 'ligand_mask':
                     ligand_info = ligand_info.unsqueeze(-1)
-            elif attr in ['x', 'pos']:
+            elif attr in ['x', 'pos', 'ligand_group']:
                 ligand_info = torch.zeros(
                     size=(ligand_size, value.size(1)), 
                     dtype=value.dtype, 
                     device=value.device
                 )
-            
             new_data[attr] = torch.cat([context_info, ligand_info], dim=0)
         new_data['metal_idx'] = self.metal_idx
         return TMC(**new_data)

@@ -29,6 +29,8 @@ class Trainer:
         self.name = name
         os.makedirs(out_dir, exist_ok=True)
         self.out_dir = out_dir
+        self.ckpt_dir = os.path.join(out_dir, 'ckpt')
+        os.makedirs(self.ckpt_dir, exist_ok=True)
         self.save_every = save_every
         self.report_every = report_every
         self.lr = lr
@@ -127,10 +129,10 @@ class Trainer:
             )
             if (ith_epoch) % self.save_every == 0:
                 save_path = os.path.join(
-                    self.out_dir, f'{self.name}_{ith_epoch}.pt'
+                    self.ckpt_dir, f'{self.name}_{ith_epoch}.pt'
                 )
                 self.model_ema.write(save_path)
                 self.logger.info(f'Saved model to {save_path}')
-        save_path = os.path.join(self.out_dir, f'{self.name}.pt')
+        save_path = os.path.join(self.ckpt_dir, f'{self.name}.pt')
         self.model_ema.write(save_path)
         self.logger.info(f'Saved model to {save_path}')

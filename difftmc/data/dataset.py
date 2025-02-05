@@ -1,7 +1,7 @@
 import os
 import os.path as osp
 import random
-from typing import List, Tuple
+from typing import List, Tuple, Union
 
 from copy import deepcopy
 import torch
@@ -37,7 +37,8 @@ class TMCDataset(Dataset):
         n_samples: int=-1,
         metal_type: List[str]=None,
         ligatom_type: List[str]=None,
-        bonded_oct: bool=False
+        bonded_oct: bool=False,
+        max_num_atoms: int=-1
     ):
         super().__init__()
         self.feature_names = feature_names
@@ -47,6 +48,7 @@ class TMCDataset(Dataset):
         self.metal_type = metal_type
         self.ligatom_type = ligatom_type
         self.bonded_oct = bonded_oct
+        self.max_num_atoms = max_num_atoms
         
         if osp.exists(processed_path) and not force_reload:
             data = torch.load(processed_path)
@@ -94,7 +96,8 @@ class TMCDataset(Dataset):
             'none_mol': 0,
             'metal_count': 0,
             'ligatom_type': 0,
-            'metal_type': 0
+            'metal_type': 0,
+            'bonded_oct': 0
         }
         unique_atom_nums = set()
         rdmols, ligand_groups, metal_idxs, names = [], [], [], []
@@ -107,7 +110,7 @@ class TMCDataset(Dataset):
                 
             mol3d = mol3D()
             mol3d.readfromstring(xyz)
-            metal = mol3d.findMetal(False)
+            metal = mol3d.findMetal(True)
             if len(metal) != 1:
                 skip_register['metal_count'] += 1
                 continue
@@ -116,8 +119,16 @@ class TMCDataset(Dataset):
                     skip_register['metal_type'] += 1
                     continue
             
+            # if self.bonded_oct:
+            #     try:
+            #         flag = mol3d.IsOct(silent=True)[0]
+            #     except:
+            #         flag = False
+            #     if not flag:
+            #         skip_register['bonded_oct'] += 1
+            #         continue
             liglist, _, _ = ligand_breakdown(
-                mol3d, transition_metals_only=False, BondedOct=self.bonded_oct
+                mol3d, transition_metals_only=True, BondedOct=self.bonded_oct
             )
             
             ligand_group = torch.zeros((mol.GetNumAtoms(), len(liglist)), dtype=torch.long)
@@ -148,15 +159,18 @@ class TMCDataset(Dataset):
             mol_dict['name'] = name
             mol_dict['ligand_group'] = F.pad(ligand_group, (0, max_num_ligands - ligand_group.size(1)))
             mol_dict['metal_idx'] = metal
-            
-            data_list.append(TMC(**mol_dict))
+            tmc = TMC(**mol_dict)
+            if self.remove_hydrogens:
+                tmc = tmc.remove_hydrogen()
+            if self.max_num_atoms == -1 or tmc.num_nodes <= self.max_num_atoms:
+                data_list.append(tmc)
             bar.update(1)
         bar.close()
         
         skip_str = ', '.join([f'{k}: {v}' for k, v in skip_register.items()])
         print(f'::::> Skipped due to: {skip_str}')
         
-        return data_list, list(unique_atom_nums)
+        return data_list, list(unique_atom_nums) + [0]
     
     @staticmethod
     def files_exist(files: List[str]) -> bool:
@@ -172,7 +186,8 @@ class TMCDataset(Dataset):
         data_list = []
         for data in self.data_list:
             for i in range(1, data.ligand_group.size(1)):
-                if data.ligand_group[:, i].sum() == 0:
+                ligand_mask = getattr(self, 'ligand_mask', None)
+                if data.ligand_group[:, i].sum() == 0 or ligand_mask is not None:
                     continue
                 train_data = deepcopy(data)
                 train_data.ligand_mask = data.ligand_group[:, i].float().unsqueeze(-1)
@@ -184,6 +199,35 @@ class TMCDataset(Dataset):
                 data_list.append(train_data)
         print(f'Expand dataset from {len(self.data_list)} to {len(data_list)}')
         self.data_list = data_list
+        
+    def split_and_save(
+        self, 
+        n_train: Union[int, float], 
+        n_val: Union[int, float], 
+        save_dir: str
+    ):
+        dataset = self.shuffle(self)
+        if isinstance(n_train, float):
+            assert n_train > 0 and n_train < 1
+            n_train = int(n_train * len(dataset))
+        if isinstance(n_val, float):
+            assert n_val > 0 and n_val < 1
+            n_val = int(n_val * len(dataset))
+        assert n_train + n_val < len(dataset)
+        train_data = dataset[:n_train]
+        val_data = dataset[n_train:n_train+n_val]
+        test_data = dataset[n_train+n_val:]
+        os.makedirs(save_dir, exist_ok=True)
+        basic_dict = {
+            'unique_atom_nums': self.unique_atom_nums,
+            'label_cols': self.label_cols
+        }
+        for data, name in zip([train_data, val_data, test_data], ['train', 'val', 'test']):
+            torch.save({
+                'data_list': data,
+                **basic_dict
+            }, osp.join(save_dir, f'{name}.pt'))
+            
 
     def get_loaders(
         self,

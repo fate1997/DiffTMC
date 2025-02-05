@@ -1,4 +1,8 @@
 import argparse
+import os
+
+from torch_geometric.loader import DataLoader
+from omegaconf import OmegaConf
 
 from difftmc.context.util import AVAIL_CONTEXT, get_context_model
 from difftmc.data import TMCDataset
@@ -21,33 +25,32 @@ def parse_args():
     parser.add_argument('--context', choices=AVAIL_CONTEXT.keys(), default='none')
     parser.add_argument('--prop-ids', type=int, nargs='+', default=[0])
     parser.add_argument('--device', type=str, default='cuda')
-    parser.add_argument('--remove-hydrogens', action='store_true')
-    parser.add_argument('--metal', nargs='+', default=None)
-    parser.add_argument('--processed-path', type=str, default='datasets/tmqm/tmQM.pt')
-    parser.add_argument('--bonded-oct', action='store_true')
+    parser.add_argument('--processed-dir', type=str, default='datasets/tmqm/processed')
+    parser.add_argument('--batch-size', type=int, default=64)
+    parser.add_argument('--timesteps', type=int, default=1000)
     return parser.parse_args()
 
 
 def main():
     args = parse_args()
+    # 0. Save args to out_dir
+    os.makedirs(args.out_dir, exist_ok=True)
+    with open(os.path.join(args.out_dir, 'config.yaml'), 'w') as f:
+        OmegaConf.save(OmegaConf.create(vars(args)), f)
     
     # 1. Load dataset
-    dataset = TMCDataset('datasets',
+    processed_path = os.path.join(args.processed_dir, 'train.pt')
+    train_dataset = TMCDataset('datasets',
                      ['x', 'pos', 'z'], 
-                    processed_path=args.processed_path, 
+                    processed_path=processed_path, 
                     force_reload=False,
-                    remove_hydrogens=args.remove_hydrogens,
                     n_samples=-1,
-                    metal_type=args.metal,
-                    bonded_oct=args.bonded_oct
                     )
-    dataset.to_oneligand_task()
-    train_loader, _, _ = dataset.get_loaders(batch_size=64, 
-                                             n_train=int(len(dataset) * 0.8), 
-                                             n_val=int(len(dataset) * 0.1))
+
+    train_loader = DataLoader(train_dataset, batch_size=args.batch_size, shuffle=True)
     # 2. Define model
-    node_distr = NodeDistr.from_dataset(dataset)
-    noiser = PredefinedNoiser('polynomial', 1000, 1e-5, 2)
+    node_distr = NodeDistr.from_dataset(train_dataset)
+    noiser = PredefinedNoiser('polynomial', args.timesteps, 1e-5, 2)
     context_model = get_context_model(
         args.context,
         loader=train_loader,
@@ -55,13 +58,21 @@ def main():
         device=args.device
     )
     denoiser = GVPDenoiser(
-        in_node_nf=dataset.num_node_features + 1,
+        in_node_nf=train_dataset.num_node_features + 1,
         context_node_nf=context_model.context_node_nf,
         hidden_nf=192,
         n_layers=5,
         attention=True,
     )
-    edm = EDM(noiser, denoiser, context_model, 1000, node_distr, (1, 4, 10), dataset.unique_atom_nums)
+    edm = EDM(
+        noiser, 
+        denoiser, 
+        context_model, 
+        args.timesteps, 
+        node_distr, 
+        (1, 4, 10), 
+        train_dataset.unique_atom_nums
+    )
     
     # 3. Train model
     trainer = Trainer(
