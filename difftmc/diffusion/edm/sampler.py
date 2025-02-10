@@ -5,15 +5,13 @@ from typing import TYPE_CHECKING, List
 import torch
 from torch.nn import functional as F
 from torch.nn.functional import logsigmoid, softplus
-from torch_geometric.data import Batch
 from torch_scatter import scatter_add, scatter_sum
-
-from difftmc.data.util import remove_partial_mean_with_mask
 
 if TYPE_CHECKING:
     from .model import EDM
 
 from difftmc.data.mol import TMC
+from difftmc.visualizer import visualize_traj
 
 
 @dataclass
@@ -23,28 +21,49 @@ class EDMSamplerOutput:
     batch: torch.Tensor
     traj: dict = None
     metadata: dict = None
+    unique_atom_nums: torch.Tensor = None
     
-    def get_mols(self) -> List[TMC]:
+    def __post_init__(self):
+        # Move all tensors to cpu
+        self.x = self.x.cpu()
+        self.pos = self.pos.cpu()
+        self.batch = self.batch.cpu()
+        if self.traj is not None:
+            for k, v in self.traj.items():
+                for i, traj in enumerate(v):
+                    v[i] = traj.cpu()
+                self.traj[k] = v
+        if self.metadata is not None:
+            for k, v in self.metadata.items():
+                self.metadata[k] = v.cpu()
+        if self.unique_atom_nums is not None:
+            self.unique_atom_nums = self.unique_atom_nums.cpu()
+    
+    @property
+    def mols(self) -> List[TMC]:
         num_nodes = scatter_sum(
             torch.ones_like(self.batch), self.batch, dim=0
         )
         x_lst = torch.split(self.x, num_nodes.tolist())
         pos_lst = torch.split(self.pos, num_nodes.tolist())
         if self.metadata is not None:
-            metal_idx = self.metadata['metal_idx']
             z = self.metadata['z']
             ligand_mask = self.metadata['ligand_mask']
             z_lst = torch.split(z, num_nodes.tolist())
             ligand_mask_lst = torch.split(ligand_mask, num_nodes.tolist())
-            return [
-                TMC(x=x, pos=pos, z=z, metal_idx=0, ligand_mask=ligand_mask) 
-                for x, pos, z, ligand_mask in zip(x_lst, pos_lst, z_lst, ligand_mask_lst)
-            ]
-        return [
-            TMC(x=x, pos=pos) for x, pos in zip(x_lst, pos_lst)
-        ]
+            tmcs = [
+                    TMC(x=x, pos=pos, z=z, ligand_mask=ligand_mask) 
+                    for x, pos, z, ligand_mask in \
+                    zip(x_lst, pos_lst, z_lst, ligand_mask_lst)
+                ]
+            self._update_atom_num(tmcs)
+        else:
+            tmcs = [TMC(x=x, pos=pos) for x, pos in zip(x_lst, pos_lst)]
+            self._update_atom_num(tmcs, from_attr='x')
+        return tmcs
     
-    def get_traj_mols(self) -> List[List[TMC]]:
+    @property
+    def mol_trajs(self) -> List[List[TMC]]:
         num_nodes = scatter_sum(
             torch.ones_like(self.batch), self.batch, dim=0
         )
@@ -52,10 +71,23 @@ class EDMSamplerOutput:
         for p, x in zip(self.traj['p'], self.traj['x']):
             x_lst = torch.split(x, num_nodes.tolist())
             pos_lst = torch.split(p, num_nodes.tolist())
-            traj_mols.append([
-                TMC(x=x, pos=pos) for x, pos in zip(x_lst, pos_lst)
-            ])
+            tmcs = [TMC(x=x, pos=pos) for x, pos in zip(x_lst, pos_lst)]
+            self._update_atom_num(tmcs, from_attr='x')
+            traj_mols.append(tmcs)
         return list(map(list, zip(*traj_mols)))
+    
+    def view_mol(self, idx: int=0):
+        mol = self.mols[idx]
+        mol.show()
+    
+    def view_traj(self, idx: int=0, interval: int=100):
+        atom_num = [mol.atom_num for mol in self.mol_trajs[idx]]
+        pos = [mol.pos for mol in self.mol_trajs[idx]]
+        visualize_traj(atom_num, pos, interval)
+    
+    def _update_atom_num(self, tmcs: List[TMC], from_attr:str = 'xz'):
+        for tmc in tmcs:
+            tmc.update_atom_num(from_attr, self.unique_atom_nums)
 
 
 class EDMSampler:
@@ -113,10 +145,16 @@ class EDMSampler:
         
         metadata = {
             'ligand_mask': ligand_mask,
-            'metal_idx': data.metal_idx,
             'z': data.z,
         }
-        return EDMSamplerOutput(x=x, pos=p, batch=batch, traj=traj, metadata=metadata)
+        return EDMSamplerOutput(
+            x=x, 
+            pos=p, 
+            batch=batch, 
+            traj=traj, 
+            metadata=metadata,
+            unique_atom_nums=model.unique_atom_types
+        )
 
     def _sample_zs(
         self,

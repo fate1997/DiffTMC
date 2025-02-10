@@ -7,7 +7,6 @@ from torch import nn
 from torch_geometric.data import Batch
 from torch_scatter import scatter_mean
 
-from difftmc.data.distr import NodeDistr
 from difftmc.denoiser.base import Denoiser
 from difftmc.diffusion.edm.loss import EDMLoss
 from difftmc.diffusion.edm.sampler import EDMSampler
@@ -27,7 +26,6 @@ class EDM(nn.Module):
         denoiser: Denoiser,
         context_model: ContextModel,
         timesteps: int,
-        node_distr: NodeDistr = None,
         norm_values: NormValues = NormValues(p=1.0, x=1.0, n=1.0),
         unique_atom_types: List[int] = [1, 6, 7, 8, 9],
     ):
@@ -36,7 +34,6 @@ class EDM(nn.Module):
         self.denoiser = denoiser
         self.context_model = context_model
         self.timesteps = timesteps
-        self.node_distr = node_distr
         if isinstance(norm_values, tuple):
             norm_values = NormValues(*norm_values)
         self.norm_values = norm_values
@@ -57,7 +54,7 @@ class EDM(nn.Module):
         """
         sampler = EDMSampler(self)
         out = sampler.sample(data, context)
-        mols = out.get_mols()
+        mols = out.mols
         if xyz_folder is not None:
             os.makedirs(xyz_folder, exist_ok=True)
             for i, mol in enumerate(mols):
@@ -105,7 +102,6 @@ class EDM(nn.Module):
         output = {
             'model': self.state_dict(),
             'unique_atom_types': self.unique_atom_types,
-            'node_distr': self.node_distr,
             'norm_values': self.norm_values,
             'noiser_cls': self.noiser.__class__.__name__,
             'denoiser_cls': self.denoiser.__class__.__name__,
@@ -120,7 +116,6 @@ class EDM(nn.Module):
     def from_file(cls, path: str) -> 'EDM':
         output = torch.load(path)
         unique_atom_types = output['unique_atom_types']
-        node_distr = output['node_distr']
         norm_values = output['norm_values']
         noiser_cls = getattr(import_module('difftmc.noiser'), output['noiser_cls'])
         denoiser_cls = getattr(import_module('difftmc.denoiser'), output['denoiser_cls'])
@@ -132,7 +127,6 @@ class EDM(nn.Module):
             denoiser=denoiser, 
             context_model=context_model,
             timesteps=output['timesteps'], 
-            node_distr=node_distr, 
             norm_values=norm_values, 
             unique_atom_types=unique_atom_types,
         )
