@@ -1,6 +1,7 @@
 import py3Dmol
 import torch
-from difftmc.data.mol import get_xyz_str
+
+from difftmc.data.util import get_xyz_str
 
 
 def visualize_traj(

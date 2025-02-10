@@ -10,7 +10,9 @@ from torch_geometric.utils import subgraph
 
 from difftmc.constants import BOND_ORDER_MAP
 from difftmc.data.bond import BondBuilder, OBBondBuilder
-from difftmc.data.util import get_sdf_str, get_xyz_str
+from difftmc.data.util import (get_sdf_str, get_xyz_str,
+                               remove_partial_mean_with_mask)
+from difftmc.visualizer import visualize_mol
 
 
 class TMC(Data):
@@ -25,8 +27,8 @@ class TMC(Data):
         name: Optional[str] = None,
         z: Optional[torch.Tensor] = None,
         ligand_group: Optional[torch.Tensor] = None,
-        metal_idx: int = 0,
         ligand_mask: Optional[torch.Tensor] = None,
+        atom_num: Optional[torch.Tensor] = None,
         **kwargs
     ):
         super(TMC, self).__init__(x, edge_index, edge_attr, y, pos, **kwargs)
@@ -37,19 +39,23 @@ class TMC(Data):
             self.y = y.unsqueeze(0)
         self.z = z
         self.ligand_group = ligand_group
-        self.metal_idx = metal_idx
         self.ligand_mask = ligand_mask
-    
-    def write(self, path: str, **atom_num_kwargs) -> str:
-        atom_num = self._get_atom_num(**atom_num_kwargs)
+        self.atom_num = atom_num
+
+    def write(self, path: str) -> str:
         if path.endswith('.sdf'):
             if self.edge_index is None:
-                edge_index, orders = OBBondBuilder()(atom_num, self.pos)
+                edge_index, orders = OBBondBuilder()(self.atom_num, self.pos)
                 self.edge_index = edge_index
                 self.edge_attr = orders
-            content = get_sdf_str(atom_num, self.pos, self.edge_index, self.edge_attr)
+            content = get_sdf_str(
+                self.atom_num, 
+                self.pos, 
+                self.edge_index, 
+                self.edge_attr
+            )
         elif path.endswith('.xyz'):
-            content = get_xyz_str(atom_num, self.pos)
+            content = get_xyz_str(self.atom_num, self.pos)
         else:
             format = os.path.splitext(path)[1]
             raise ValueError(f'Unsupported file extension: {format}')
@@ -58,7 +64,7 @@ class TMC(Data):
             f.write(content)
         return content
     
-    def remove_hydrogen(self):
+    def remove_hydrogen(self) -> 'TMC':
         notH_mask = self.z != 1
         notH_ids = torch.where(notH_mask)[0]
         if self.edge_index is not None:
@@ -67,6 +73,7 @@ class TMC(Data):
             )
         else:
             edge_index, edge_attr = None, None
+
         pos = self.pos[notH_mask]
         z = self.z[notH_mask]
         x = self.x[notH_mask]
@@ -78,26 +85,39 @@ class TMC(Data):
             ligand_group = self.ligand_group[notH_mask]
         else:
             ligand_group = None
+        if getattr(self, 'atom_num', None) is not None:
+            atom_num = self.atom_num[notH_mask]
+        else:
+            atom_num = None
         desc = getattr(self, 'desc', None)
         name = getattr(self, 'name', None)
         return TMC(
-            x=x, edge_index=edge_index, edge_attr=edge_attr, pos=pos, z=z, 
-            desc=desc, name=name, y=self.y, ligand_group=ligand_group, 
-            metal_idx=self.metal_idx, ligand_mask=ligand_mask
+            x=x, 
+            edge_index=edge_index, 
+            edge_attr=edge_attr, 
+            pos=pos, 
+            z=z, 
+            desc=desc, 
+            name=name, 
+            y=self.y, 
+            ligand_group=ligand_group, 
+            ligand_mask=ligand_mask,
+            atom_num=atom_num
         )
     
-    def to_molsimplify(self, unique_atom_nums) -> mol3D:
-        atom_num = self._get_atom_num('xz', unique_atom_nums)
-        xyz_str = get_xyz_str(atom_num, self.pos)
+    def to_mol3d(self) -> mol3D:
+        xyz_str = get_xyz_str(self.atom_num, self.pos)
         mol = mol3D()
         mol.readfromstring(xyz_str)
         return mol
     
-    def extract_ligand(self, unique_atom_nums) -> Chem.Mol:
-        atom_num = self._get_atom_num('xz', unique_atom_nums)
-        atom_num = atom_num[self.ligand_mask.squeeze(-1) == 1]
+    def extract_ligand(self) -> Chem.Mol:
+        atom_num = self.atom_num[self.ligand_mask.squeeze(-1) == 1]
         pos = self.pos[self.ligand_mask.squeeze(-1) == 1]
-        bond_index, bond_order = OBBondBuilder()(atom_num, pos)
+        try:
+            bond_index, bond_order = OBBondBuilder()(atom_num, pos)
+        except:
+            return None
 
         mol = Chem.RWMol()
         for num in atom_num:
@@ -128,7 +148,7 @@ class TMC(Data):
         mol.AddConformer(conf)
         return mol
 
-    def reform(self, ligand_size: int) -> 'TMC':
+    def reform(self, ligand_size: int, add_batch: bool=True) -> 'TMC':
         new_data = {}
         for attr in self.alive_attrs:
             value = getattr(self, attr)
@@ -136,7 +156,7 @@ class TMC(Data):
                 continue
             context_info = value[(self.ligand_mask == 0.0).squeeze(-1)]
         
-            if attr in ['ligand_mask', 'z']:
+            if attr in ['ligand_mask', 'z', 'atom_num']:
                 ligand_info = torch.ones(
                     size=(ligand_size,), 
                     dtype=value.dtype, 
@@ -151,38 +171,58 @@ class TMC(Data):
                     device=value.device
                 )
             new_data[attr] = torch.cat([context_info, ligand_info], dim=0)
-        new_data['metal_idx'] = self.metal_idx
-        return TMC(**new_data)
+        data = TMC(**new_data)
+        if add_batch:
+            data.batch = torch.zeros(data.num_nodes, dtype=torch.long)
+        
+        data.pos = remove_partial_mean_with_mask(
+                data.pos, 1 - data.ligand_mask, data.batch
+            )
+        return data
     
-    def _get_atom_num(
+    def update_atom_num(
         self, 
         from_attr: str = 'x',
         unique_atom_nums: Optional[torch.Tensor] = None
     ):
         if getattr(self, 'atom_num', None) is not None:
-            return self.atom_num
+            atom_num = self.atom_num
         assert from_attr in ['x', 'z', 'xz']
         if from_attr == 'x':
             assert unique_atom_nums is not None
             atom_num = unique_atom_nums[torch.argmax(self.x, dim=1)]
-            return atom_num
         elif from_attr == 'xz':
             assert unique_atom_nums is not None
             atom_num = unique_atom_nums[torch.argmax(self.x, dim=1)]
-            atom_num[self.metal_idx] = self.z[self.metal_idx]
-            return atom_num
+            atom_num[0] = self.z[0]
         else:
-            return self.z
+            atom_num = self.z
+        self.atom_num = atom_num
 
     @property
     def alive_attrs(self):
         alive_attr = []
-        all_attr = ['x', 'edge_index', 'edge_attr', 'y', 'pos', 
-                     'desc', 'name', 'z', 'ligand_group', 'metal_idx', 'ligand_mask']
+        all_attr = [
+            'x', 
+            'edge_index', 
+            'edge_attr', 
+            'y', 
+            'pos',   
+            'desc', 
+            'name', 
+            'z', 
+            'ligand_group', 
+            'metal_idx', 
+            'ligand_mask',
+            'atom_num'
+        ]
         for attr in all_attr:
             if getattr(self, attr, None) is not None:
                 alive_attr.append(attr)
         return alive_attr
+    
+    def show(self):
+        visualize_mol(self.atom_num, self.pos)
 
     @property
     def num_atoms(self):
