@@ -119,6 +119,7 @@ class Trainer:
         train_loader: DataLoader,
         val_loader: DataLoader = None,
     ):
+        self.logger.info('Start training')
         for ith_epoch in range(self.num_epochs):
             loss, loss_parts = self.step(ith_epoch, train_loader)
             self.logger.info(

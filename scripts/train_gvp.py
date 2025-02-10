@@ -48,8 +48,8 @@ def main():
                     )
 
     train_loader = DataLoader(train_dataset, batch_size=args.batch_size, shuffle=True)
+    
     # 2. Define model
-    node_distr = NodeDistr.from_dataset(train_dataset)
     noiser = PredefinedNoiser('polynomial', args.timesteps, 1e-5, 2)
     context_model = get_context_model(
         args.context,
@@ -69,7 +69,6 @@ def main():
         denoiser, 
         context_model, 
         args.timesteps, 
-        node_distr, 
         (1, 4, 10), 
         train_dataset.unique_atom_nums
     )

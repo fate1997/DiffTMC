@@ -45,8 +45,8 @@ def main():
     train_loader, _, _ = dataset.get_loaders(batch_size=32, 
                                              n_train=int(len(dataset) * 0.8), 
                                              n_val=int(len(dataset) * 0.1))
+    
     # 2. Define model
-    node_distr = NodeDistr.from_dataset(dataset)
     noiser = PredefinedNoiser('polynomial', 1000, 1e-5, 2)
     context_model = get_context_model(
         args.context,
@@ -61,7 +61,7 @@ def main():
         n_layers=5,
         attention=True,
     )
-    edm = EDM(noiser, denoiser, context_model, 1000, node_distr, (1, 4, 10), dataset.unique_atom_nums)
+    edm = EDM(noiser, denoiser, context_model, 1000, (1, 4, 10), dataset.unique_atom_nums)
     
     # 3. Train model
     trainer = Trainer(
