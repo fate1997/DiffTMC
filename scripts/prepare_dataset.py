@@ -5,6 +5,7 @@ from difftmc.data import TMCDataset
 def parse_args():
     parser = argparse.ArgumentParser()
     parser.add_argument('--task', type=str, default='one')
+    parser.add_argument('--consider-metal', action='store_true')
     parser.add_argument('--bonded-oct', action='store_true')
     parser.add_argument('--remove-hydrogens', action='store_true')
     parser.add_argument('--metal', nargs='+', default=None)
@@ -31,7 +32,8 @@ def main():
         metal_type=args.metal,
         ligatom_type=args.ligatom,
         bonded_oct=args.bonded_oct,
-        max_num_atoms=args.max_num_atoms
+        max_num_atoms=args.max_num_atoms,
+        consider_metal_type=args.consider_metal
     )
     if args.task == 'one':
         dataset.to_oneligand_task()
