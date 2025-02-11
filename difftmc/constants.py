@@ -78,3 +78,20 @@ TRIPLE_BOND_DISTANCE = {
     7: {7: 110},
     8: {}
 }
+
+DENTICITY_LIST = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+SHAPE_LIST = [
+    'T shape',
+    'linear',
+    'octahedral',
+    'pentagonal bipyramidal',
+    'seesaw',
+    'square planar',
+    'square pyramidal',
+    'tetrahedral',
+    'trigonal bipyramidal',
+    'trigonal planar',
+    'trigonal prismatic',
+    'trigonal pyramidal',
+    'unknown'
+]
