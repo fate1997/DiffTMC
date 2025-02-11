@@ -121,11 +121,9 @@ class TMCDataset(Dataset):
             )
             n = mol.GetNumAtoms()
             ligand_group = torch.zeros((n, len(liglist)), dtype=torch.long)
-            uniqe_atom_symbol = set()
             for j, lig in enumerate(liglist):
                 ligand_group[lig, j] = 1
-                symbols = [mol.GetAtomWithIdx(int(i)).GetSymbol() for i in lig]
-                uniqe_atom_symbol.update(symbols)
+            uniqe_atom_symbol = set(mol3d.getAtom(i).symbol() for i in range(mol3d.natoms))
             unique_atom_num = list(map(ELEMENT2NUM.get, uniqe_atom_symbol))
 
             if self.consider_metal_type:
