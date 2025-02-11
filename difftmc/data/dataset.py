@@ -140,7 +140,8 @@ class TMCDataset(Dataset):
             unique_atom_nums.update(unique_atom_num)
         
         # Featurize TMCs
-        config = {'x': {'unique_atom_nums': list(unique_atom_nums)}}
+        unique_atom_nums = list(sorted(unique_atom_nums))
+        config = {'x': {'unique_atom_nums': unique_atom_nums}}
         featurizer = ComposeFeaturizer(self.feature_names, config)
         data_list = []
         bar = tqdm(total=len(rdmols), desc='Featurizing TMCs')
@@ -157,7 +158,7 @@ class TMCDataset(Dataset):
                 data_list.append(tmc)
             bar.update(1)
         bar.close()
-        return data_list, list(sorted(unique_atom_nums)) + [0]
+        return data_list, unique_atom_nums + [0]
     
     @staticmethod
     def files_exist(files: List[str]) -> bool:
