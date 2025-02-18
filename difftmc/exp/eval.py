@@ -54,7 +54,7 @@ class TMCEvaluator(metaclass=RegistryMeta):
             for data in tqdm(data_list, desc=f'Calculating {name}'):
                 if unique_atom_num is not None:
                     #! Change z to xz after training new model
-                    data.update_atom_num('z', unique_atom_num)
+                    data.update_atom_num('xz', unique_atom_num)
                 if (data.atom_num == 0).any():
                     continue
                 mol3d = data.to_mol3d()
@@ -104,7 +104,7 @@ class TMCEvaluator(metaclass=RegistryMeta):
             total = 0
             for data in tqdm(data_list, desc=f'Calculating {name}'):
                 if unique_atom_num is not None:
-                    data.update_atom_num('z', unique_atom_num)
+                    data.update_atom_num('xz', unique_atom_num)
                 #! Due to the Bug that I do not check all the atom symbols in Dataset
                 if (data.atom_num == 0).any():
                     continue
@@ -124,8 +124,13 @@ class TMCEvaluator(metaclass=RegistryMeta):
         distr_funcs = {key: value for key, value in self.registry.items() \
                        if key.startswith('distr')}
         return distr_funcs
+    
+    @register('ratio-unknownshape')
+    @staticmethod
+    def unknown_shape(mol3d: mol3D) -> bool:
+        return mol3d.get_geometry_type()['geometry'] == 'unknown'
 
-    @register('ratio-overlap')
+    @register('ratio-nonoverlap')
     @staticmethod
     def non_overlap(mol3d: mol3D) -> bool:
         return not mol3d.sanitycheck()[0]
