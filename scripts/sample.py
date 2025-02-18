@@ -11,6 +11,7 @@ from tqdm import tqdm
 
 from difftmc.data import TMC, TMCDataset
 from difftmc.diffusion import EDM
+from difftmc.data.distr import NodeDistr
 
 REPO_DIR = str(pathlib.Path(__file__).parent.parent)
 
@@ -21,13 +22,19 @@ def sample(
     num_samples_per_data: int, 
     save_path: str,
     batch_size: int = 16, 
-    device: str='cuda'
+    device: str='cuda',
+    from_node_distr: bool=False
 ):
     dataset = TMCDataset.from_processed(dataset_path)
-
+    if from_node_distr:
+        node_distr = NodeDistr.from_dataset(dataset)
+    
     reformed_data_list = []
     for i, data in enumerate(dataset):
-        num_nodes = np.random.choice(range(6, 21), num_samples_per_data)
+        if from_node_distr:
+            num_nodes = node_distr.sample(num_samples_per_data) - 1
+        else:
+            num_nodes = np.random.choice(range(6, 21), num_samples_per_data)
         for n in num_nodes:
             reformed_data = data.reform(n, add_batch=True)
             reformed_data.prev_id = i
@@ -58,17 +65,17 @@ if __name__ == '__main__':
     parser.add_argument('--num-samples-per-data', '-npd', type=int, default=10)
     parser.add_argument('--batch-size', '-bs', type=int, default=16)
     parser.add_argument('--device', '-d', type=str, default='cuda')
+    parser.add_argument('--from-node-distr', '-fnd', action='store_true')
+    parser.add_argument('--overwrite', '-ow', action='store_true')
     args = parser.parse_args()
     
-    if os.path.exists(args.sample_path):
-        samples = torch.load(args.sample_path)
-        dataset = TMCDataset.from_processed(args.dataset_path)
-    else:
+    if args.overwrite or not os.path.exists(args.sample_path):
         samples, dataset = sample(
             args.model_path, 
             args.dataset_path,
             args.num_samples_per_data, 
             args.sample_path,
             args.batch_size, 
-            args.device
+            args.device,
+            args.from_node_distr
         )
