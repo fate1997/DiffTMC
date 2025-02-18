@@ -1,5 +1,4 @@
-# difftmc
-Diffusion models on molecule
+# Diffusion models on Transition Metal Complexes (TMCs)
 
 ## Install
 ```bash
