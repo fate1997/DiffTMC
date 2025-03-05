@@ -18,6 +18,7 @@ def parse_args():
     
     # Training parameters
     parser.add_argument('--name', type=str, default='debug')
+    parser.add_argument('--num-layers', type=int, default=5)
     parser.add_argument('--out-dir', type=str, default='results')
     parser.add_argument('--num-epochs', type=int, default=3000)
     parser.add_argument('--save-every', type=int, default=10)
@@ -62,7 +63,7 @@ def main():
         in_node_nf=train_dataset.num_node_features + 1,
         context_node_nf=context_model.context_node_nf,
         hidden_nf=192,
-        n_layers=5,
+        n_layers=args.num_layers,
         attention=True,
     )
     edm = EDM(
