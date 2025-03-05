@@ -1,7 +1,8 @@
 import os
-from typing import Optional
+from typing import List, Optional
 
 import torch
+from molSimplify.Classes.ligand import ligand_breakdown
 from molSimplify.Classes.mol3D import mol3D
 from rdkit import Chem
 from rdkit.Geometry import Point3D
@@ -156,9 +157,18 @@ class TMC(Data):
             mol = Chem.MolFromMolBlock(sdf_str, removeHs=False)
         return mol
     
-    def extract_ligand(self) -> Chem.Mol:
-        atom_num = self.atom_num[self.ligand_mask.squeeze(-1) == 1]
-        pos = self.pos[self.ligand_mask.squeeze(-1) == 1]
+    def extract_ligands(self) -> List[Chem.Mol]:
+        mol3d = self.to_mol3d()
+        liglist, ligdents, ligcons = ligand_breakdown(mol3d)
+        lig_rdmols = []
+        for lig_ids in liglist:
+            ligand = self.extract_ligand(torch.tensor(lig_ids))
+            lig_rdmols.append(ligand)
+        return lig_rdmols
+    
+    def extract_ligand(self, ligand_ids: torch.Tensor) -> Chem.Mol:
+        atom_num = self.atom_num[ligand_ids]
+        pos = self.pos[ligand_ids]
         try:
             bond_index, bond_order = OBBondBuilder()(atom_num, pos)
         except:
