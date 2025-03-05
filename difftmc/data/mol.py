@@ -137,6 +137,8 @@ class TMC(Data):
         )
     
     def to_mol3d(self) -> mol3D:
+        if (self.atom_num == 0).any():
+            return None
         xyz_str = get_xyz_str(self.atom_num, self.pos)
         mol = mol3D()
         mol.readfromstring(xyz_str)
@@ -159,6 +161,8 @@ class TMC(Data):
     
     def extract_ligands(self) -> List[Chem.Mol]:
         mol3d = self.to_mol3d()
+        if mol3d is None:
+            return [None]
         liglist, ligdents, ligcons = ligand_breakdown(mol3d)
         lig_rdmols = []
         for lig_ids in liglist:
@@ -168,6 +172,8 @@ class TMC(Data):
     
     def extract_ligand(self, ligand_ids: torch.Tensor) -> Chem.Mol:
         atom_num = self.atom_num[ligand_ids]
+        if (atom_num == 0).any():
+            return None
         pos = self.pos[ligand_ids]
         try:
             bond_index, bond_order = OBBondBuilder()(atom_num, pos)
