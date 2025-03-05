@@ -1,14 +1,23 @@
 from collections import Counter
-from typing import Dict
+from typing import Dict, Union
+from abc import ABC, abstractmethod
+from collections import defaultdict
 
 import numpy as np
 import torch
 from torch.distributions import Categorical
 
 from .dataset import TMCDataset
+from .util import NUM2ELEMENT
 
 
-class NodeDistr:
+class Distr(ABC):
+    @abstractmethod
+    def sample(self, *args, **kwargs) -> torch.Tensor:
+        pass
+
+
+class NodeDistr(Distr):
     def __init__(self, histogram: Dict[int, int]):
 
         n_nodes = []
@@ -46,3 +55,40 @@ class NodeDistr:
         log_probs = log_p[ids]
 
         return log_probs
+
+
+class MetalWiseNodeDistr(Distr):
+    """Create Node Distribution for Each Metal Atom"""
+    def __init__(self, num_nodes: Dict[str, Dict[int, int]]):
+
+        self.distrs = {}
+        for metal in num_nodes:
+            self.distrs[metal] = NodeDistr(num_nodes[metal])
+    
+    @classmethod
+    def from_dataset(cls, dataset: TMCDataset) -> 'MetalWiseNodeDistr':
+        num_nodes = defaultdict(Counter)
+        for data in dataset:
+            metal = data.z[0].item()
+            metal = NUM2ELEMENT[metal]
+            num_nodes[metal].update({data.num_nodes})
+        return cls(dict(num_nodes))
+    
+    def sample(
+        self, 
+        n_samples: int = 1, 
+        metal_type: Union[str, int] = 'Fe'
+    ) -> torch.Tensor:
+        if isinstance(metal_type, int):
+            metal_type = NUM2ELEMENT[metal_type]
+        return self.distrs[metal_type].sample(n_samples)
+
+
+class MetalDistr(NodeDistr):
+    def __init__(self, histogram):
+        super().__init__(histogram)
+    
+    @classmethod
+    def from_dataset(cls, dataset):
+        metal = Counter([data.z[0].item() for data in dataset])
+        return cls(dict(metal))

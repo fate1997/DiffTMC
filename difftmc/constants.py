@@ -8,7 +8,7 @@ KCALMOL2EV: float = 0.04336414
 DEGREE_CHOICE: List[int] = [0, 1, 2, 3, 4]
 
 BOND_ORDER_MAP = [
-    None, 
+    Chem.rdchem.BondType.UNSPECIFIED, 
     Chem.rdchem.BondType.SINGLE, 
     Chem.rdchem.BondType.DOUBLE, 
     Chem.rdchem.BondType.TRIPLE,
@@ -95,3 +95,16 @@ SHAPE_LIST = [
     'trigonal pyramidal',
     'unknown'
 ]
+
+MAX_VALENCE = {
+    1: 1, # H
+    6: 4, # C
+    7: 4, # N
+    8: 2, # O
+    9: 1, # F
+    15: 6, # P
+    16: 6, # S
+    17: 1, # Cl
+    35: 1, # Br
+    53: 1, # I  
+}

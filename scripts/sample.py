@@ -11,7 +11,7 @@ from tqdm import tqdm
 
 from difftmc.data import TMC, TMCDataset
 from difftmc.diffusion import EDM
-from difftmc.data.distr import NodeDistr
+from difftmc.data.distr import NodeDistr, MetalDistr, MetalWiseNodeDistr
 
 REPO_DIR = str(pathlib.Path(__file__).parent.parent)
 
@@ -26,19 +26,23 @@ def sample(
     from_node_distr: bool=False
 ):
     dataset = TMCDataset.from_processed(dataset_path)
-    if from_node_distr:
-        node_distr = NodeDistr.from_dataset(dataset)
-    
     reformed_data_list = []
-    for i, data in enumerate(dataset):
-        if from_node_distr:
-            num_nodes = node_distr.sample(num_samples_per_data) - 1
-        else:
+    if from_node_distr:
+        metal_distr = MetalDistr.from_dataset(dataset)
+        node_distr = MetalWiseNodeDistr.from_dataset(dataset)
+        metals = metal_distr.sample(100)
+        for metal in metals.tolist():
+            num_nodes = node_distr.sample(100, metal)
+            for n in num_nodes.tolist():
+                reformed_data = TMC.from_metal(metal, n, dataset.unique_atom_nums)
+                reformed_data_list.append(reformed_data)
+    else:
+        for i, data in enumerate(dataset):
             num_nodes = np.random.choice(range(6, 21), num_samples_per_data)
-        for n in num_nodes:
-            reformed_data = data.reform(n, add_batch=True)
-            reformed_data.prev_id = i
-            reformed_data_list.append(reformed_data)
+            for n in num_nodes:
+                reformed_data = data.reform(n, add_batch=True)
+                reformed_data.prev_id = i
+                reformed_data_list.append(reformed_data)
     # reformed_data_list = reformed_data_list[:15]
     loader = DataLoader(reformed_data_list, batch_size=batch_size, shuffle=False)
     
@@ -49,7 +53,8 @@ def sample(
         reformed_data = reformed_data.to(device)
         out = edm.sample(reformed_data)
         for i, mol in enumerate(out.mols):
-            mol.prev_id = reformed_data.prev_id[i]
+            if getattr(reformed_data, 'prev_id', None) is not None:
+                mol.prev_id = reformed_data.prev_id[i]
             mol = mol.to('cpu')
             samples.append(mol)
     torch.save(samples, save_path)
