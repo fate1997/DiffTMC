@@ -413,13 +413,13 @@ class GVPDenoiser(Denoiser):
         if batch is None:
             batch = torch.zeros(x.shape[0], dtype=torch.long, device=x.device)
         h = torch.cat([h, t[batch]], dim=1)
-        if context is not None:
-            h = torch.cat([h, context], dim=1)
         if edge_index is None:
             edge_index = radius_graph(x, r=1e+50, batch=batch, max_num_neighbors=100)
 
         # 2. Forward pass through GVP
         h = self.h_embedding(h)
+        if context is not None:
+            h = torch.cat([h, context], dim=1)
         h_final, vel = self.gvp(h, x, edge_index)
         h_final = self.h_embedding_out(h_final)
         vel = vel.squeeze(1)

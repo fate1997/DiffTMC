@@ -23,8 +23,6 @@ class PropertyContextModel(ContextModel):
         self.min_y = y.min(dim=0).values.to(device)
         self.max_y = y.max(dim=0).values.to(device)
         self.prop_ids = prop_ids
-        
-        assert set(prop_ids) <= set(range(y.size(1)))
 
     def forward(self, batch: Batch) -> torch.Tensor:
         y = batch.y[:, self.prop_ids]
