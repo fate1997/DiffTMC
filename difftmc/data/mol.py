@@ -41,9 +41,39 @@ class TMC(Data):
         self.ligand_group = ligand_group
         self.ligand_mask = ligand_mask
         self.atom_num = atom_num
+    
+    @classmethod
+    def from_metal(
+        cls, 
+        metal: int, 
+        num_nodes: int,
+        unique_atom_nums: torch.Tensor,
+        add_batch: bool=False,
+        y: Optional[torch.Tensor]=None
+    ) -> 'TMC':
+        x = torch.zeros(
+            size=(num_nodes, unique_atom_nums.size(0)), 
+            dtype=torch.float
+        )
+        metal_idx = torch.where(unique_atom_nums == metal)[0]
+        x[0, metal_idx] = 1.0
+        pos = torch.zeros(size=(num_nodes, 3), dtype=torch.float)
+        z = torch.zeros(size=(num_nodes,), dtype=torch.long)
+        z[0] = metal
+        ligand_mask = torch.ones(size=(num_nodes, 1), dtype=torch.float)
+        ligand_mask[0] = 0.0
+        if add_batch:
+            batch = torch.zeros(num_nodes, dtype=torch.long)
+        else:
+            batch = None
+        data = cls(x=x, pos=pos, z=z, ligand_mask=ligand_mask, y=y)
+        data.batch = batch
+        return data
 
-    def write(self, path: str) -> str:
-        if path.endswith('.sdf'):
+    def write(self, path: str=None, fmt: str=None) -> str:
+        if path is not None and fmt is None:
+            fmt = path.split('.')[-1]
+        if fmt == 'sdf':
             if self.edge_index is None:
                 edge_index, orders = OBBondBuilder()(self.atom_num, self.pos)
                 self.edge_index = edge_index
@@ -54,14 +84,14 @@ class TMC(Data):
                 self.edge_index, 
                 self.edge_attr
             )
-        elif path.endswith('.xyz'):
+        elif fmt == 'xyz':
             content = get_xyz_str(self.atom_num, self.pos)
         else:
-            format = os.path.splitext(path)[1]
-            raise ValueError(f'Unsupported file extension: {format}')
+            raise ValueError(f'Unsupported file extension: {fmt}')
         
-        with open(path, 'w') as f:
-            f.write(content)
+        if path is not None:
+            with open(path, 'w') as f:
+                f.write(content)
         return content
     
     def remove_hydrogen(self) -> 'TMC':
@@ -109,6 +139,21 @@ class TMC(Data):
         xyz_str = get_xyz_str(self.atom_num, self.pos)
         mol = mol3D()
         mol.readfromstring(xyz_str)
+        return mol
+    
+    def to_rdmol(self, based_on: str = 'xyz') -> Chem.Mol:
+        if based_on == 'xyz':
+            xyz_str = get_xyz_str(self.atom_num, self.pos)
+            mol = Chem.MolFromXYZBlock(xyz_str)
+        elif based_on == 'sdf':
+            if self.edge_index is None:
+                edge_index, orders = OBBondBuilder()(self.atom_num, self.pos)
+                self.edge_index = edge_index
+                self.edge_attr = orders
+            sdf_str = get_sdf_str(
+                self.atom_num, self.pos, self.edge_index, self.edge_attr
+            )
+            mol = Chem.MolFromMolBlock(sdf_str, removeHs=False)
         return mol
     
     def extract_ligand(self) -> Chem.Mol:

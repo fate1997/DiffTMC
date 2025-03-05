@@ -11,11 +11,14 @@ NUM2ELEMENT = {num: Chem.GetPeriodicTable().GetElementSymbol(num)
 ELEMENT2NUM = {v: k for k, v in NUM2ELEMENT.items()}
 
 
-TMQM_URL = (
+TMQM_URL = {
+    'data': (
         'https://github.com/uiocompcat/tmQM/blob/master/tmQM/tmQM_X1.xyz.gz?raw=true',
         'https://github.com/uiocompcat/tmQM/blob/master/tmQM/tmQM_X2.xyz.gz?raw=true',
         'https://github.com/uiocompcat/tmQM/blob/master/tmQM/tmQM_X3.xyz.gz?raw=true'
-    )
+    ),
+    'label': 'https://github.com/uiocompcat/tmQM/blob/master/tmQM/tmQM_y.csv?raw=true'
+}
 
 
 def get_xyz_str(atom_num: torch.Tensor, geometry: torch.Tensor) -> str:

@@ -23,7 +23,7 @@ def parse_args():
     parser.add_argument('--save-every', type=int, default=10)
     parser.add_argument('--report-every', type=int, default=100000000)
     parser.add_argument('--context', choices=AVAIL_CONTEXT.keys(), default='none')
-    parser.add_argument('--prop-ids', type=int, nargs='+', default=[0])
+    parser.add_argument('--prop', type=str, default='HL_Gap')
     parser.add_argument('--device', type=str, default='cuda')
     parser.add_argument('--processed-dir', type=str, default='datasets/tmqm/processed')
     parser.add_argument('--batch-size', type=int, default=64)
@@ -51,10 +51,11 @@ def main():
     
     # 2. Define model
     noiser = PredefinedNoiser('polynomial', args.timesteps, 1e-5, 2)
+    prop_id = train_dataset.label_cols.index(args.prop)
     context_model = get_context_model(
         args.context,
         loader=train_loader,
-        prop_ids=args.prop_ids,
+        prop_ids=[prop_id],
         device=args.device
     )
     denoiser = GVPDenoiser(

@@ -1,9 +1,9 @@
 import os
 import os.path as osp
-import random
 from copy import deepcopy
 from typing import List, Tuple, Union
 
+import pandas as pd
 import torch
 from molSimplify.Classes.ligand import ligand_breakdown
 from molSimplify.Classes.mol3D import mol3D
@@ -55,11 +55,10 @@ class TMCDataset(Dataset):
             self.unique_atom_nums = data['unique_atom_nums']
             self.label_cols = data['label_cols']
         else:
-            xyz_list = self._prepare_xyz()
-            data_list, unique_atom_nums = self._prepare_rdmol(xyz_list)
+            xyz_list, y_list = self._prepare_raw()
+            data_list, unique_atom_nums = self._prepare_rdmol(xyz_list, y_list)
             self.data_list: List[TMC] = data_list
             self.unique_atom_nums = torch.Tensor(unique_atom_nums)
-            self.label_cols = None
             if processed_path:
                 os.makedirs(osp.dirname(processed_path), exist_ok=True)
                 torch.save({
@@ -72,43 +71,69 @@ class TMCDataset(Dataset):
     def from_processed(cls, processed_path: str):
         return cls(processed_path=processed_path, force_reload=False)
 
-    def _prepare_xyz(self) -> List[str]:
+    def _prepare_raw(self) -> Tuple[List[str], List[torch.Tensor]]:
         root_dir = osp.abspath(self.root)
         raw_dir = osp.join(root_dir, 'tmqm', 'raw')
-        file_names = ['tmQM_X1.xyz', 'tmQM_X2.xyz', 'tmQM_X3.xyz']
+        file_names = ['tmQM_X1.xyz', 'tmQM_X2.xyz', 'tmQM_X3.xyz', 'tmQM_y.csv']
         raw_paths = [osp.join(raw_dir, name) for name in file_names]
         
         if not self.files_exist(raw_paths):
-            for url, raw_path in zip(TMQM_URL, raw_paths):
+            for url, raw_path in zip(TMQM_URL['data'], raw_paths[:3]):
                 zip_path = download_url(url, raw_dir)
                 extract_gz(zip_path, raw_dir)
                 os.unlink(zip_path)
+            download_url(TMQM_URL['label'], raw_dir[-1])
         
         xyz_list = []
+        csd_codes = []
         for raw_path in raw_paths:
             with open(raw_path) as f:
-                xyz_list += f.read().split('\n\n')[:-1]
-        return xyz_list
+                xyzs = f.read().split('\n\n')[:-1]
+                for xyz in xyzs:
+                    csd_code = xyz.split('\n')[1][11:17]
+                    csd_codes.append(csd_code)
+                    xyz_list.append(xyz)
+        
+        df = pd.read_csv(raw_paths[-1], sep=';')
+        df = df.drop(columns=['CSD_years'])
+        self.label_cols = df.columns[1:].tolist()
+        df.set_index('CSD_code', inplace=True)
+        y_list = df.loc[csd_codes].values.tolist()
+        return xyz_list, y_list
 
-    def _prepare_rdmol(self, xyz_list: List[str]) -> Tuple[List[TMC], List[int]]:
+    def _prepare_rdmol(
+        self, 
+        xyz_list: List[str], 
+        y_list: List[torch.Tensor]
+    ) -> Tuple[List[TMC], List[int]]:
         n_samples = len(xyz_list) if self.n_samples == -1 else self.n_samples
-        sample_ids = random.sample(range(len(xyz_list)), n_samples)
+        sample_ids = list(range(len(xyz_list)))[:n_samples]
     
         unique_atom_nums = set()
-        rdmols, ligand_groups, names = [], [], []
+        rdmols, ligand_groups, names, ys = [], [], [], []
+        skip_registry = {
+            'none_rdmol': 0,
+            'metal_count': 0,
+            'metal_type': 0,
+            'ligatom_type': 0,
+        }
         for i in tqdm(sample_ids, desc='Loading TMCs'):
             # Read xyz string to rdmol and mol3d
             xyz = xyz_list[i]
+            ys.append(y_list[i])
             mol = Chem.MolFromXYZBlock(xyz)
             if mol is None:
+                skip_registry['none_rdmol'] += 1
                 continue
             mol3d = mol3D()
             mol3d.readfromstring(xyz)
             metal = mol3d.findMetal(True)
             if len(metal) != 1:
+                skip_registry['metal_count'] += 1
                 continue
             if self.metal_type is not None:
                 if mol.GetAtomWithIdx(metal[0]).GetSymbol() not in self.metal_type:
+                    skip_registry['metal_type'] += 1
                     continue
             new_xyz = move_atom_to_top(xyz, metal[0])
             mol = Chem.MolFromXYZBlock(new_xyz)
@@ -121,21 +146,25 @@ class TMCDataset(Dataset):
             )
             n = mol.GetNumAtoms()
             ligand_group = torch.zeros((n, len(liglist)), dtype=torch.long)
+            uniqe_atom_symbol = set()
             for j, lig in enumerate(liglist):
                 ligand_group[lig, j] = 1
-            uniqe_atom_symbol = set(mol3d.getAtom(i).symbol() for i in range(mol3d.natoms))
+                symbols = [mol.GetAtomWithIdx(int(i)).GetSymbol() for i in lig]
+                uniqe_atom_symbol.update(symbols)
             unique_atom_num = list(map(ELEMENT2NUM.get, uniqe_atom_symbol))
 
             if self.consider_metal_type:
                 unique_atom_num += [mol.GetAtomWithIdx(0).GetAtomicNum()]
             if self.ligatom_type is not None:
                 if not uniqe_atom_symbol.issubset(self.ligatom_type):
+                    skip_registry['ligatom_type'] += 1
                     continue
             
             rdmols.append(mol)
             ligand_groups.append(ligand_group)
             names.append(xyz.split('\n')[1])
             unique_atom_nums.update(unique_atom_num)
+        print(f'Skip registry: {skip_registry}')
         
         # Featurize TMCs
         unique_atom_nums = list(sorted(unique_atom_nums))
@@ -144,9 +173,10 @@ class TMCDataset(Dataset):
         data_list = []
         bar = tqdm(total=len(rdmols), desc='Featurizing TMCs')
         max_num_ligands = max([l.size(1) for l in ligand_groups])
-        for mol, ligand_group, name in zip(rdmols, ligand_groups, names):
+        for mol, ligand_group, name, y in zip(rdmols, ligand_groups, names, ys):
             mol_dict = featurizer(mol)
             mol_dict['name'] = name
+            mol_dict['y'] = torch.tensor(y, dtype=torch.float)
             pad_size = max_num_ligands - ligand_group.size(1)
             mol_dict['ligand_group'] = F.pad(ligand_group, (0, pad_size))
             tmc = TMC(**mol_dict)
