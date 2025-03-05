@@ -8,9 +8,13 @@ from scipy.spatial.distance import jensenshannon
 import numpy as np
 from tqdm import tqdm
 from collections import defaultdict, Counter
+from rdkit.Chem import AllChem, DataStructs
+from matplotlib import pyplot as plt
+import seaborn as sns
 
 from difftmc.data import TMC, TMCDataset
-from difftmc.constants import DENTICITY_LIST, SHAPE_LIST
+from difftmc.data.util import ELEMENT2NUM
+from difftmc.constants import DENTICITY_LIST, SHAPE_LIST, MAX_VALENCE
 
 
 def register(name):
@@ -69,6 +73,54 @@ class TMCEvaluator(metaclass=RegistryMeta):
             torch.save(results, save_path)
         return results
     
+    def plot_distr(
+        self,
+        data_list: List[TMC],
+        train_distr_path: str,
+        name: str,
+        save_path: str=None,
+        unique_atom_num: torch.Tensor=None,
+        figsize: tuple=(8, 6)
+    ):
+        sns.set_theme('talk')
+        sns.set_style('white')
+        distr = self.get_distr(data_list, [name], unique_atom_num)
+        train_distr = torch.load(train_distr_path)[name]
+        # Plotting each metal to subplots (max columns = 3)
+        n_metal = len(distr[name])
+        n_cols = 3
+        n_row = (n_metal + n_cols - 1) // n_cols
+        fig, axes = plt.subplots(n_row, n_cols, figsize=figsize)
+        axes = axes.flatten()
+        for i, (metal, counts) in enumerate(distr[name].items()):
+            ax = axes[i]
+            ax.bar(range(len(counts)), counts, alpha=0.5)
+            ax.bar(range(len(train_distr[metal])), train_distr[metal], alpha=0.5)
+            ax.set_xlabel("")
+            if i % n_cols == 0:
+                ax.set_ylabel("Frequency")  # Show label
+            else:
+                ax.set_ylabel("")  # Hide label
+            ax.set_yticks([])  # Removes tick marks
+            ax.set_yticklabels([])  # Removes tick labels
+            ax.set_xticks([])  # Removes tick marks
+            ax.set_xticklabels([])  # Removes tick labels
+            ax.set_title(metal)
+        for j in range(i + 1, len(axes)):  
+            fig.delaxes(axes[j])
+        title = f"{name.split('-')[1].capitalize()} Distribution"
+        fig.suptitle(title, fontsize=16, fontweight="bold", y=1.05)
+
+        # Create a single shared legend outside the subplots
+        fig.legend(["Sample", "Data"], loc="lower center", bbox_to_anchor=(0.5, 0.92), ncol=2, fontsize="medium")
+
+        # Adjust layout to fit the title and legend properly
+        plt.tight_layout(rect=[0, 0, 1, 0.85])  # Leave space for title and legend
+        plt.subplots_adjust(top=0.85)  # Moves the legend down slightly
+        if save_path:
+            plt.savefig(save_path, dpi=300, bbox_inches='tight')
+        plt.show()
+    
     def calc_distr_metric(
         self, 
         data_list: List[TMC],
@@ -113,6 +165,54 @@ class TMCEvaluator(metaclass=RegistryMeta):
             results[name] = counts / total
         return results
     
+    def calc_similarity(
+        self,
+        data_list: List[TMC],
+    ) -> float:
+        """Calculate the tanimoto similarity based on ECFP between the molecules.
+        """
+        rdmols_ori = [data.to_rdmol(based_on='sdf') for data in data_list]
+        rdmols = [rdmol for rdmol in rdmols_ori if rdmol is not None]
+        print(f'RDKit valid molecules ratio: {len(rdmols) / len(rdmols_ori)}')
+        fps = [AllChem.GetMorganFingerprintAsBitVect(rdmol, 4, nBits=2048) for rdmol in rdmols]
+        n = len(fps)
+        sim_matrix = np.zeros((n, n))
+        for i in range(n):
+            for j in range(i, n):
+                sim = DataStructs.TanimotoSimilarity(fps[i], fps[j])
+                sim_matrix[i, j] = sim
+                sim_matrix[j, i] = sim
+        sim_matrix = sim_matrix[np.triu_indices(n, k=1)]
+        return np.mean(sim_matrix)
+    
+    def calc_JSD_bond_length(
+        self,
+        data_list: List[TMC],
+    ) -> float:
+        """Calculate the Jensen-Shannon divergence based on bond length 
+        distribution between reference and generated molecules.
+        """
+        raise NotImplementedError
+    
+    def calc_energy_diff(
+        self,
+        data_list: List[TMC],
+        unique_atom_num: torch.Tensor=None
+    ):
+        #! This function do not work properly due to Hydrogens are not added
+        energy_diff = []
+        for data in data_list:
+            if unique_atom_num is not None:
+                data.update_atom_num('xz', unique_atom_num)
+            rdmol = data.to_rdmol()
+            rdmol = Chem.AddHs(rdmol)
+            ff = AllChem.UFFGetMoleculeForceField(rdmol)
+            energy_before = ff.CalcEnergy()
+            ff.Minimize()
+            energy_after = ff.CalcEnergy()
+            energy_diff.append(energy_after - energy_before)
+        return energy_diff
+    
     @property
     def ratio_funcs(self) -> Dict[str, callable]:
         ratio_funcs = {key: value for key, value in self.registry.items() \
@@ -124,6 +224,15 @@ class TMCEvaluator(metaclass=RegistryMeta):
         distr_funcs = {key: value for key, value in self.registry.items() \
                        if key.startswith('distr')}
         return distr_funcs
+    
+    @register('ratio-valence')
+    @staticmethod
+    def valence(mol3d: mol3D) -> bool:
+        atom_num = np.array([ELEMENT2NUM[a.symbol()] for a in mol3d.getAtoms()])
+        max_valence = np.vectorize(MAX_VALENCE.get)(atom_num[1:])
+        mol3d.convert2OBMol()
+        valence = mol3d.populateBOMatrix().sum(-1)[1:]
+        return not (valence > max_valence).any()
     
     @register('ratio-unknownshape')
     @staticmethod
