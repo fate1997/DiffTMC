@@ -82,7 +82,7 @@ class TMCDataset(Dataset):
                 zip_path = download_url(url, raw_dir)
                 extract_gz(zip_path, raw_dir)
                 os.unlink(zip_path)
-            download_url(TMQM_URL['label'], raw_dir[-1])
+            download_url(TMQM_URL['label'], raw_dir)
         
         xyz_list = []
         csd_codes = []
