@@ -46,13 +46,13 @@ class EDM(nn.Module):
     def sample(
         self, 
         data,
-        context: torch.Tensor = None,
         xyz_folder: str = None,
         sdf_folder: str = None,
     ):
         """Sample molecules from the EDM model.
         """
         sampler = EDMSampler(self)
+        context = self.context_model.forward(data)
         out = sampler.sample(data, context)
         mols = out.mols
         if xyz_folder is not None:

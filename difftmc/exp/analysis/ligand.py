@@ -1,7 +1,9 @@
-from difftmc.data import TMC
 from typing import List
+
 from rdkit import Chem
 from tqdm import tqdm
+
+from difftmc.data import TMC
 
 
 def extract_rdmols(dataset: List[TMC]):

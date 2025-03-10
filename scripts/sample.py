@@ -2,16 +2,17 @@ import argparse
 import json
 import os
 import pathlib
-from typing import List
+from typing import Tuple
 
 import numpy as np
 import torch
+from torch.distributions import Uniform
 from torch_geometric.loader import DataLoader
 from tqdm import tqdm
 
 from difftmc.data import TMC, TMCDataset
+from difftmc.data.distr import MetalDistr, MetalWiseNodeDistr, NodeDistr
 from difftmc.diffusion import EDM
-from difftmc.data.distr import NodeDistr, MetalDistr, MetalWiseNodeDistr
 
 REPO_DIR = str(pathlib.Path(__file__).parent.parent)
 
@@ -21,10 +22,21 @@ def sample(
     dataset_path: str,
     num_samples_per_data: int, 
     save_path: str,
+    prop_minmax: Tuple[float, float] = (None, None),
     batch_size: int = 16, 
     device: str='cuda',
     from_node_distr: bool=False
 ):
+    edm = EDM.from_file(model_path)
+    edm = edm.eval().cuda() if device == 'cuda' else edm.eval()
+    if edm.context_model.context_node_nf != 0:
+        min_y, max_y = edm.context_model.min_y, edm.context_model.max_y
+        if prop_minmax[0] is not None:
+            min_y = torch.tensor(prop_minmax[0], device=device)
+        if prop_minmax[1] is not None:
+            max_y = torch.tensor(prop_minmax[1], device=device)
+        y_distr = Uniform(min_y, max_y)
+    
     dataset = TMCDataset.from_processed(dataset_path)
     reformed_data_list = []
     if from_node_distr:
@@ -34,20 +46,27 @@ def sample(
         for metal in metals.tolist():
             num_nodes = node_distr.sample(100, metal)
             for n in num_nodes.tolist():
-                reformed_data = TMC.from_metal(metal, n, dataset.unique_atom_nums)
+                y = torch.zeros((1, len(dataset.label_cols)), dtype=torch.float)
+                if edm.context_model.context_node_nf != 0:
+                    sampled_y = y_distr.sample((1, len(edm.context_model.prop_ids)))
+                    y[:, edm.context_model.prop_ids] = sampled_y
+                reformed_data = TMC.from_metal(metal, n, dataset.unique_atom_nums, y=y)
                 reformed_data_list.append(reformed_data)
     else:
         for i, data in enumerate(dataset):
             num_nodes = np.random.choice(range(6, 21), num_samples_per_data)
             for n in num_nodes:
+                y = torch.zeros((1, len(dataset.label_cols)), dtype=torch.float)
+                if edm.context_model.context_node_nf != 0:
+                    sampled_y = y_distr.sample((1, len(edm.context_model.prop_ids)))
+                    y[:, edm.context_model.prop_ids] = sampled_y
                 reformed_data = data.reform(n, add_batch=True)
+                reformed_data.y = y
                 reformed_data.prev_id = i
                 reformed_data_list.append(reformed_data)
     # reformed_data_list = reformed_data_list[:15]
     loader = DataLoader(reformed_data_list, batch_size=batch_size, shuffle=False)
     
-    edm = EDM.from_file(model_path)
-    edm = edm.eval().to(device)
     samples = []
     for reformed_data in tqdm(loader, desc='Sampling'):
         reformed_data = reformed_data.to(device)
@@ -56,6 +75,7 @@ def sample(
             if getattr(reformed_data, 'prev_id', None) is not None:
                 mol.prev_id = reformed_data.prev_id[i]
             mol = mol.to('cpu')
+            mol.y = reformed_data.y[i]
             samples.append(mol)
     torch.save(samples, save_path)
     return samples, dataset
@@ -67,6 +87,8 @@ if __name__ == '__main__':
     parser.add_argument('--dataset-path', '-dp', type=str)
     parser.add_argument('--sample-path', '-sp', type=str)
     parser.add_argument('--output', '-o', type=str)
+    parser.add_argument('--prop-min', '-pmin', type=float, default=None)
+    parser.add_argument('--prop-max', '-pmax', type=float, default=None)
     parser.add_argument('--num-samples-per-data', '-npd', type=int, default=10)
     parser.add_argument('--batch-size', '-bs', type=int, default=16)
     parser.add_argument('--device', '-d', type=str, default='cuda')
@@ -80,6 +102,7 @@ if __name__ == '__main__':
             args.dataset_path,
             args.num_samples_per_data, 
             args.sample_path,
+            (args.prop_min, args.prop_max),
             args.batch_size, 
             args.device,
             args.from_node_distr

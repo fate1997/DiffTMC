@@ -212,6 +212,9 @@ class TMC(Data):
     def reform(self, ligand_size: int, add_batch: bool=True) -> 'TMC':
         new_data = {}
         for attr in self.alive_attrs:
+            if attr == 'y':
+                new_data[attr] = getattr(self, attr)
+                continue
             value = getattr(self, attr)
             if not isinstance(value, torch.Tensor):
                 continue
