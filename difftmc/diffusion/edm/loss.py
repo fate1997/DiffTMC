@@ -233,14 +233,14 @@ class EDMLoss:
         # 2. Compute the KL divergence for atom types
         ones_x = torch.ones_like(x_sigma)
         mu_norm2 = scatter_add(((x_mu ** 2) * output.atom_mask).sum(-1), batch, dim=0)
-        kl_distance_x = self.gaussian_kl(mu_norm2, x_sigma, ones_x, d=1)
+        kl_distance_x = self.gaussian_kl(mu_norm2.unsqueeze(-1), x_sigma, ones_x, d=1)
 
         # 3. Compute the KL divergence for positions. See Apendix A in the paper.
         ones_p = torch.ones_like(p_sigma)
         mu_norm2 = scatter_add(((p_mu ** 2) * output.atom_mask).sum(-1), batch, dim=0)
         d = 3 * (output.num_nodes - 1)
-        kl_distance_p = self.gaussian_kl(mu_norm2, p_sigma, ones_p, d=d)
-        return kl_distance_x + kl_distance_p
+        kl_distance_p = self.gaussian_kl(mu_norm2.unsqueeze(-1), p_sigma, ones_p, d=d)
+        return (kl_distance_x + kl_distance_p).squeeze(-1)
 
     #!Might be removed if `F.mse_loss` is OK.
     def _calc_batch_mse(
