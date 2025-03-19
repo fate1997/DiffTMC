@@ -116,6 +116,7 @@ class TMCDataset(Dataset):
             'metal_count': 0,
             'metal_type': 0,
             'ligatom_type': 0,
+            'floating_components': 0
         }
         for i in tqdm(sample_ids, desc='Loading TMCs'):
             # Read xyz string to rdmol and mol3d
@@ -147,10 +148,15 @@ class TMCDataset(Dataset):
             n = mol.GetNumAtoms()
             ligand_group = torch.zeros((n, len(liglist)), dtype=torch.long)
             uniqe_atom_symbol = set()
+            lig_ids = []
             for j, lig in enumerate(liglist):
                 ligand_group[lig, j] = 1
                 symbols = [mol.GetAtomWithIdx(int(i)).GetSymbol() for i in lig]
                 uniqe_atom_symbol.update(symbols)
+                lig_ids.extend(lig)
+            if set(range(1, n)).difference(set(lig_ids)):
+                skip_registry['floating_components'] += 1
+                continue
             unique_atom_num = list(map(ELEMENT2NUM.get, uniqe_atom_symbol))
 
             if self.consider_metal_type:
