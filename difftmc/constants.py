@@ -97,14 +97,18 @@ SHAPE_LIST = [
 ]
 
 MAX_VALENCE = {
-    1: 1, # H
-    6: 4, # C
-    7: 4, # N
-    8: 2, # O
-    9: 1, # F
-    15: 6, # P
-    16: 6, # S
-    17: 1, # Cl
-    35: 1, # Br
-    53: 1, # I  
+    1: 1,   # Hydrogen (H)
+    5: 3,   # Boron (B) - Metalloid
+    6: 4,   # Carbon (C)
+    7: 5,   # Nitrogen (N)
+    8: 2,   # Oxygen (O)
+    9: 1,   # Fluorine (F)
+    14: 4,  # Silicon (Si) - Metalloid
+    15: 6,  # Phosphorus (P)
+    16: 6,  # Sulfur (S)
+    17: 1,  # Chlorine (Cl)
+    33: 5,  # Arsenic (As) - Metalloid
+    34: 6,  # Selenium (Se)
+    35: 1,  # Bromine (Br)
+    53: 1   # Iodine (I)
 }
