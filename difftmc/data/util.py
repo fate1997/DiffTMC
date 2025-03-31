@@ -127,6 +127,10 @@ class Normalizer:
     
     def denormalize(self, y: torch.Tensor) -> torch.Tensor:
         return y * self.std + self.mean
+    
+    def to_device(self, device: torch.device):
+        self.mean = self.mean.to(device)
+        self.std = self.std.to(device)
 
 
 def remove_partial_mean_with_mask(x, center_of_mass_mask, batch_seg) -> torch.Tensor:

@@ -33,6 +33,11 @@ class PropertyContextModel(ContextModel):
     def context_node_nf(self):
         return len(self.prop_ids)
     
+    def to_device(self, device: torch.device):
+        self.normalizer.to_device(device)
+        self.min_y = self.min_y.to(device)
+        self.max_y = self.max_y.to(device)
+    
     def sweep(self, num_nodes: int, steps: int = 100) -> torch.Tensor:
         #! Re-visit if this is necessary
         min_y_norm = self.normalizer.normalize(self.min_y)
