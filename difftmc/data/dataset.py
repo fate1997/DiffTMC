@@ -121,7 +121,6 @@ class TMCDataset(Dataset):
         for i in tqdm(sample_ids, desc='Loading TMCs'):
             # Read xyz string to rdmol and mol3d
             xyz = xyz_list[i]
-            ys.append(y_list[i])
             mol = Chem.MolFromXYZBlock(xyz)
             if mol is None:
                 skip_registry['none_rdmol'] += 1
@@ -170,6 +169,7 @@ class TMCDataset(Dataset):
             ligand_groups.append(ligand_group)
             names.append(xyz.split('\n')[1])
             unique_atom_nums.update(unique_atom_num)
+            ys.append(y_list[i])
         print(f'Skip registry: {skip_registry}')
         
         # Featurize TMCs
