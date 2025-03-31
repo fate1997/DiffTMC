@@ -135,6 +135,8 @@ class TMCEvaluator(metaclass=RegistryMeta):
         for name in names:
             js_lst = []
             for metal in train_distr[name].keys():
+                if metal not in data_distr[name]:
+                    continue
                 js = jensenshannon(train_distr[name][metal], data_distr[name][metal])
                 js_lst.append(js)
             results[name] = np.mean(js_lst)
@@ -229,7 +231,10 @@ class TMCEvaluator(metaclass=RegistryMeta):
     @staticmethod
     def valence(mol3d: mol3D) -> bool:
         atom_num = np.array([ELEMENT2NUM[a.symbol()] for a in mol3d.getAtoms()])
-        max_valence = np.vectorize(MAX_VALENCE.get)(atom_num[1:])
+        try:
+            max_valence = np.vectorize(MAX_VALENCE.get)(atom_num[1:])
+        except:
+            return False
         mol3d.convert2OBMol()
         valence = mol3d.populateBOMatrix().sum(-1)[1:]
         return not (valence > max_valence).any()
