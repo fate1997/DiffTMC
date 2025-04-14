@@ -12,6 +12,7 @@ if TYPE_CHECKING:
 
 from difftmc.data.mol import TMC
 from difftmc.visualizer import visualize_traj
+from difftmc.diffusion.edm.guidance import algebraic_connectivity
 
 
 @dataclass
@@ -98,6 +99,7 @@ class EDMSampler:
     def sample(
         self, 
         data: TMC,
+        guidance_strength: float = 0.0,
         context: torch.Tensor = None,
     ):
         model = self.model
@@ -132,7 +134,9 @@ class EDMSampler:
             t = s + 1
             s = s / model.timesteps
             t = t / model.timesteps
-            p, x = self._sample_zs(s, t, p, x, batch, ligand_mask, context)
+            p, x = self._sample_zs(
+                s, t, p, x, batch, ligand_mask, context, guidance_strength
+            )
             assert scatter_add(p*(1-ligand_mask), batch, dim=0).mean() < 1e-5
             x_traj = F.one_hot(torch.argmax(x, dim=1), model.num_atom_types)
             traj['p'].append(p * model.norm_values.p)
@@ -165,6 +169,7 @@ class EDMSampler:
         batch: torch.Tensor,
         ligand_mask: torch.Tensor,
         context: torch.Tensor = None,
+        guidance_strength: float = 0.0,
     ):
         model = self.model
         z = torch.cat([p, x], dim=1)
@@ -198,6 +203,14 @@ class EDMSampler:
         z_s = z * (1 - ligand_mask) + z_s * ligand_mask
         
         p_zs, x_zs = z_s.split([p.size(1), x.size(1)], dim=1)
+        
+        # 4. Apply guidance
+        with torch.enable_grad():
+            p_zs.requires_grad = True
+            connectivity = algebraic_connectivity(p_zs, batch)
+            grad = torch.autograd.grad(connectivity, p_zs)[0] * guidance_strength
+            p_zs = p_zs + grad * ligand_mask
+        p_zs = p_zs.detach()
 
         return p_zs, x_zs
     

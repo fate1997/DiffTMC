@@ -46,6 +46,7 @@ class EDM(nn.Module):
     def sample(
         self, 
         data,
+        guidance_strength: float = 0.0,
         xyz_folder: str = None,
         sdf_folder: str = None,
     ):
@@ -53,7 +54,7 @@ class EDM(nn.Module):
         """
         sampler = EDMSampler(self)
         context = self.context_model.forward(data)
-        out = sampler.sample(data, context)
+        out = sampler.sample(data, guidance_strength, context)
         mols = out.mols
         if xyz_folder is not None:
             os.makedirs(xyz_folder, exist_ok=True)
