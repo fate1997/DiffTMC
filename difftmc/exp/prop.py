@@ -139,7 +139,7 @@ def train_prop(
     y_pred_list = []
     for data in test_loader:
         data = data.to(device)
-        pred_label = model(data.x, data.pos, data.batch)
+        pred_label = model(data.x.float(), data.pos, data.batch)
         y = data.y[:, context_model.prop_ids]
         
         pred_label = context_model.normalizer.denormalize(pred_label)

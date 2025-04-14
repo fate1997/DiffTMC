@@ -112,7 +112,7 @@ class TMC(Data):
             ligand_mask = self.ligand_mask[notH_mask]
         else:
             ligand_mask = None
-        if self.ligand_group is not None:
+        if getattr(self, 'ligand_group', None) is not None:
             ligand_group = self.ligand_group[notH_mask]
         else:
             ligand_group = None
