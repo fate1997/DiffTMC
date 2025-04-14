@@ -25,7 +25,8 @@ def sample(
     prop_minmax: Tuple[float, float] = (None, None),
     batch_size: int = 16, 
     device: str='cuda',
-    from_node_distr: bool=False
+    from_node_distr: bool=False,
+    guidance_strength: float = 0.0,
 ):
     edm = EDM.from_file(model_path)
     edm = edm.eval().cuda() if device == 'cuda' else edm.eval()
@@ -70,7 +71,7 @@ def sample(
     samples = []
     for reformed_data in tqdm(loader, desc='Sampling'):
         reformed_data = reformed_data.to(device)
-        out = edm.sample(reformed_data)
+        out = edm.sample(reformed_data, guidance_strength)
         for i, mol in enumerate(out.mols):
             if getattr(reformed_data, 'prev_id', None) is not None:
                 mol.prev_id = reformed_data.prev_id[i]
@@ -94,6 +95,7 @@ if __name__ == '__main__':
     parser.add_argument('--device', '-d', type=str, default='cuda')
     parser.add_argument('--from-node-distr', '-fnd', action='store_true')
     parser.add_argument('--overwrite', '-ow', action='store_true')
+    parser.add_argument('--guidance-strength', '-gs', type=float, default=0.0)
     args = parser.parse_args()
     
     if args.overwrite or not os.path.exists(args.sample_path):
@@ -105,5 +107,6 @@ if __name__ == '__main__':
             (args.prop_min, args.prop_max),
             args.batch_size, 
             args.device,
-            args.from_node_distr
+            args.from_node_distr,
+            args.guidance_strength,
         )
