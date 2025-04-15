@@ -71,7 +71,11 @@ def sample(
     samples = []
     for reformed_data in tqdm(loader, desc='Sampling'):
         reformed_data = reformed_data.to(device)
-        out = edm.sample(reformed_data, guidance_strength)
+        try:
+            out = edm.sample(reformed_data, guidance_strength)
+        except Exception as e:
+            print(f"Error during sampling: {e}")
+            continue
         for i, mol in enumerate(out.mols):
             if getattr(reformed_data, 'prev_id', None) is not None:
                 mol.prev_id = reformed_data.prev_id[i]
