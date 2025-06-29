@@ -286,7 +286,11 @@ class TMC(Data):
         return alive_attr
     
     def show(self):
-        visualize_mol(self.atom_num, self.pos)
+        if getattr(self, 'atom_num', None) is None:
+            atom_num = self.z
+        else:
+            atom_num = self.atom_num
+        visualize_mol(atom_num, self.pos)
 
     @property
     def num_atoms(self):

@@ -1,18 +1,19 @@
 import os
 from importlib import import_module
-from typing import List, Literal, NamedTuple
+from typing import Any, Dict, List, Literal, NamedTuple
 
 import torch
 from torch import nn
 from torch_geometric.data import Batch
 from torch_scatter import scatter_mean
 
+from difftmc.context.base import ContextModel
+from difftmc.context.none import NoneContextModel
 from difftmc.denoiser.base import Denoiser
 from difftmc.diffusion.edm.loss import EDMLoss
 from difftmc.diffusion.edm.sampler import EDMSampler
+from difftmc.guidance.util import get_guidance
 from difftmc.noiser.base import Noiser
-from difftmc.context.base import ContextModel
-from difftmc.context.none import NoneContextModel
 
 NormValues = NamedTuple(
     "NormValues", [("p", float), ("x", float), ("n", float)],
@@ -46,7 +47,7 @@ class EDM(nn.Module):
     def sample(
         self, 
         data,
-        guidance_strength: float = 0.0,
+        guidance_dict: Dict[str, Dict[str, Any]] = None,
         xyz_folder: str = None,
         sdf_folder: str = None,
     ):
@@ -54,7 +55,14 @@ class EDM(nn.Module):
         """
         sampler = EDMSampler(self)
         context = self.context_model.forward(data)
-        out = sampler.sample(data, guidance_strength, context)
+        
+        guidances = None
+        if guidance_dict is not None:   
+            guidances = []
+            for name, params in guidance_dict.items():
+                guidances.append(get_guidance(name, **params))
+        
+        out = sampler.sample(data, guidances, context)
         mols = out.mols
         if xyz_folder is not None:
             os.makedirs(xyz_folder, exist_ok=True)

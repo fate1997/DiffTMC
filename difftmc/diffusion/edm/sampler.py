@@ -12,7 +12,7 @@ if TYPE_CHECKING:
 
 from difftmc.data.mol import TMC
 from difftmc.visualizer import visualize_traj
-from difftmc.diffusion.edm.guidance import algebraic_connectivity
+from difftmc.guidance.base import Guidance
 
 
 @dataclass
@@ -99,7 +99,7 @@ class EDMSampler:
     def sample(
         self, 
         data: TMC,
-        guidance_strength: float = 0.0,
+        guidances: List[Guidance] = None,
         context: torch.Tensor = None,
     ):
         model = self.model
@@ -135,7 +135,7 @@ class EDMSampler:
             s = s / model.timesteps
             t = t / model.timesteps
             p, x = self._sample_zs(
-                s, t, p, x, batch, ligand_mask, context, guidance_strength
+                s, t, p, x, batch, ligand_mask, context, guidances
             )
             assert scatter_add(p*(1-ligand_mask), batch, dim=0).mean() < 1e-5
             x_traj = F.one_hot(torch.argmax(x, dim=1), model.num_atom_types)
@@ -169,7 +169,7 @@ class EDMSampler:
         batch: torch.Tensor,
         ligand_mask: torch.Tensor,
         context: torch.Tensor = None,
-        guidance_strength: float = 0.0,
+        guidances: List[Guidance] = None,
     ):
         model = self.model
         z = torch.cat([p, x], dim=1)
@@ -195,8 +195,33 @@ class EDMSampler:
         p_eps_hat = p_eps_hat * ligand_mask
         x_eps_hat = x_eps_hat * ligand_mask
 
-        z_eps_hat = torch.cat([p_eps_hat, x_eps_hat], dim=1)
-        mu = z / alpha_ts - (sigma_ts2 / alpha_ts / sigma_t) * z_eps_hat
+        score_p = - p_eps_hat / sigma_t
+        score_x = - x_eps_hat / sigma_t
+        
+        # 4. Apply guidance
+        if guidances is not None:
+            energy_p = 0.
+            energy_x = 0.
+            p = p.detach().clone()
+            p.requires_grad = True
+            # x.requires_grad = True
+            
+            with torch.enable_grad():
+                for guidance in guidances:
+                    guidance.to(p.device)
+                    energy_p_i, energy_x_i = guidance(p, x, batch)
+                    energy_p += energy_p_i
+                    energy_x = energy_x + energy_x_i if energy_x_i is not None else energy_x
+            grad_p = -torch.autograd.grad(energy_p, p)[0]
+            # print(energy_p.item(), grad_p.mean().item(), score_p.mean().item())
+            if isinstance(energy_x, torch.Tensor):
+                grad_x = -torch.autograd.grad(energy_x, x)[0]
+                score_x = score_x + grad_x * ligand_mask
+            score_p = score_p + grad_p * ligand_mask
+        score = torch.cat([score_p, score_x], dim=1)
+        
+        # 5. Update positions and atom types
+        mu = z / alpha_ts + (sigma_ts2 / alpha_ts) * score
         sigma = sigma_ts * sigma_s / sigma_t
         
         z_s = self.sample_normal(mu, ligand_mask, sigma, batch)
@@ -204,12 +229,6 @@ class EDMSampler:
         
         p_zs, x_zs = z_s.split([p.size(1), x.size(1)], dim=1)
         
-        # 4. Apply guidance
-        with torch.enable_grad():
-            p_zs.requires_grad = True
-            connectivity = algebraic_connectivity(p_zs, batch)
-            grad = torch.autograd.grad(connectivity, p_zs)[0] * guidance_strength
-            p_zs = p_zs + grad * ligand_mask
         p_zs = p_zs.detach()
 
         return p_zs, x_zs
