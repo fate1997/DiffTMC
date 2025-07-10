@@ -5,6 +5,7 @@ from difftmc.data import TMCDataset
 def parse_args():
     parser = argparse.ArgumentParser()
     parser.add_argument('--task', type=str, default='one')
+    parser.add_argument('--source', type=str, default='tmqm')
     parser.add_argument('--consider-metal', action='store_true')
     parser.add_argument('--bonded-oct', action='store_true')
     parser.add_argument('--remove-hydrogens', action='store_true')
@@ -23,6 +24,7 @@ def main():
     args = parse_args()
     
     dataset = TMCDataset(
+        source=args.source,
         root='datasets',
         feature_names=['x', 'pos', 'z'],
         processed_path='',

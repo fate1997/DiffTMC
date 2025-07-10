@@ -1,8 +1,10 @@
 import os
 import os.path as osp
+import pickle
 from copy import deepcopy
-from typing import List, Tuple, Union
+from typing import List, Literal, Tuple, Union
 
+import numpy as np
 import pandas as pd
 import torch
 from molSimplify.Classes.ligand import ligand_breakdown
@@ -25,6 +27,7 @@ class TMCDataset(Dataset):
     def __init__(
         self,
         root: str='datasets',
+        source: Literal['tmqm', 'omol']='tmqm',
         feature_names: List[str]=None,
         processed_path: str='',
         force_reload: bool=False,
@@ -39,6 +42,7 @@ class TMCDataset(Dataset):
     ):
         super().__init__()
         self.root = root
+        self.source = source
         self.feature_names = feature_names
         self.remove_hydrogens = remove_hydrogens
         self.add_smiles = add_smiles
@@ -55,7 +59,12 @@ class TMCDataset(Dataset):
             self.unique_atom_nums = data['unique_atom_nums']
             self.label_cols = data['label_cols']
         else:
-            xyz_list, y_list = self._prepare_raw()
+            if self.source == 'tmqm':
+                xyz_list, y_list = self._prepare_tmqm_raw()
+            elif self.source == 'omol':
+                xyz_list, y_list = self._prepare_omol_raw()
+            else:
+                raise ValueError(f'Invalid source: {self.source}')
             data_list, unique_atom_nums = self._prepare_rdmol(xyz_list, y_list)
             self.data_list: List[TMC] = data_list
             self.unique_atom_nums = torch.Tensor(unique_atom_nums)
@@ -71,7 +80,7 @@ class TMCDataset(Dataset):
     def from_processed(cls, processed_path: str):
         return cls(processed_path=processed_path, force_reload=False)
 
-    def _prepare_raw(self) -> Tuple[List[str], List[torch.Tensor]]:
+    def _prepare_tmqm_raw(self) -> Tuple[List[str], List[torch.Tensor]]:
         root_dir = osp.abspath(self.root)
         raw_dir = osp.join(root_dir, 'tmqm', 'raw')
         file_names = ['tmQM_X1.xyz', 'tmQM_X2.xyz', 'tmQM_X3.xyz', 'tmQM_y.csv']
@@ -99,6 +108,20 @@ class TMCDataset(Dataset):
         self.label_cols = df.columns[1:].tolist()
         df.set_index('CSD_code', inplace=True)
         y_list = df.loc[csd_codes].values.tolist()
+        return xyz_list, y_list
+    
+    def _prepare_omol_raw(self) -> Tuple[List[str], List[torch.Tensor]]:
+        root_dir = osp.abspath(self.root)
+        raw_dir = osp.join(root_dir, 'omol', 'raw')
+        file_name = 'TMC_from_omol.pkl'
+        xyz_list = []
+        y_list = []
+        with open(osp.join(raw_dir, file_name), 'rb') as f:
+            info = pickle.load(f)
+        for value in info.values():
+            xyz_list.append(value['xyz'])
+            y_list.append([np.mean(value['homo_energy']), np.mean(value['homo_lumo_gap'])])
+        self.label_cols = ['homo_energy', 'homo_lumo_gap']
         return xyz_list, y_list
 
     def _prepare_rdmol(
