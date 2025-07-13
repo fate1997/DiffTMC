@@ -45,10 +45,19 @@ def sample(
     if from_node_distr:
         metal_distr = MetalDistr.from_dataset(dataset)
         node_distr = MetalWiseNodeDistr.from_dataset(dataset)
-        metals = metal_distr.sample(n_metals)
-        metals = np.array([26])
+        if n_metals > 0:
+            metals = metal_distr.sample(n_metals)
+        else:
+            metals = np.array([abs(n_metals)])
         for metal in metals.tolist():
             num_nodes = node_distr.sample(n_samples_per_metal, metal)
+            if 'symmetry' in guidance_dict:
+                group = guidance_dict['symmetry']['G']
+                n = group.split("_")[1]
+                if n == 's' or n == 'i':
+                    num_nodes = num_nodes // 2
+                else:
+                    num_nodes = num_nodes // int(n)
             for n in num_nodes.tolist():
                 y = torch.zeros((1, len(dataset.label_cols)), dtype=torch.float)
                 if edm.context_model.context_node_nf != 0:
