@@ -2,7 +2,7 @@ import argparse
 import json
 import os
 import pathlib
-from typing import Tuple
+from typing import Dict, Tuple
 
 import numpy as np
 import torch
@@ -26,7 +26,9 @@ def sample(
     batch_size: int = 16, 
     device: str='cuda',
     from_node_distr: bool=False,
-    guidance_strength: float = 0.0,
+    guidance_dict: Dict[str, Dict[str, float]] = None,
+    n_metals: int = 100,
+    n_samples_per_metal: int = 100,
 ):
     edm = EDM.from_file(model_path)
     edm = edm.eval().cuda() if device == 'cuda' else edm.eval()
@@ -43,9 +45,10 @@ def sample(
     if from_node_distr:
         metal_distr = MetalDistr.from_dataset(dataset)
         node_distr = MetalWiseNodeDistr.from_dataset(dataset)
-        metals = metal_distr.sample(100)
+        metals = metal_distr.sample(n_metals)
+        metals = np.array([26])
         for metal in metals.tolist():
-            num_nodes = node_distr.sample(100, metal)
+            num_nodes = node_distr.sample(n_samples_per_metal, metal)
             for n in num_nodes.tolist():
                 y = torch.zeros((1, len(dataset.label_cols)), dtype=torch.float)
                 if edm.context_model.context_node_nf != 0:
@@ -72,7 +75,7 @@ def sample(
     for reformed_data in tqdm(loader, desc='Sampling'):
         reformed_data = reformed_data.to(device)
         try:
-            out = edm.sample(reformed_data, guidance_strength)
+            out = edm.sample(reformed_data, guidance_dict=guidance_dict)
         except Exception as e:
             print(f"Error during sampling: {e}")
             continue
@@ -91,7 +94,6 @@ if __name__ == '__main__':
     parser.add_argument('--model-path', '-mp', type=str)
     parser.add_argument('--dataset-path', '-dp', type=str)
     parser.add_argument('--sample-path', '-sp', type=str)
-    parser.add_argument('--output', '-o', type=str)
     parser.add_argument('--prop-min', '-pmin', type=float, default=None)
     parser.add_argument('--prop-max', '-pmax', type=float, default=None)
     parser.add_argument('--num-samples-per-data', '-npd', type=int, default=10)
@@ -99,18 +101,35 @@ if __name__ == '__main__':
     parser.add_argument('--device', '-d', type=str, default='cuda')
     parser.add_argument('--from-node-distr', '-fnd', action='store_true')
     parser.add_argument('--overwrite', '-ow', action='store_true')
-    parser.add_argument('--guidance-strength', '-gs', type=float, default=0.0)
+    parser.add_argument('--symmetry-group', '-sg', type=str, default=None)
+    parser.add_argument('--coordination-num', '-cn', type=int, default=None)
+    parser.add_argument('--coordination-strength', '-coos', type=float, default=None)
+    parser.add_argument('--connectivity-strength', '-cons', type=float, default=None)
+    parser.add_argument('--n-metals', '-nm', type=int, default=100)
+    parser.add_argument('--n-samples-per-metal', '-nsm', type=int, default=100)
     args = parser.parse_args()
     
+    guidance_dict = {}
+    if args.symmetry_group is not None:
+        guidance_dict['symmetry'] = {'G': args.symmetry_group}
+    if args.coordination_num is not None:
+        guidance_dict['coordination'] = {'coordination_num': args.coordination_num}
+    if args.coordination_strength is not None:
+        guidance_dict['coordination'] = {'strength': args.coordination_strength}
+    if args.connectivity_strength is not None:
+        guidance_dict['connectivity'] = {'strength': args.connectivity_strength}
+
     if args.overwrite or not os.path.exists(args.sample_path):
         samples, dataset = sample(
-            args.model_path, 
-            args.dataset_path,
-            args.num_samples_per_data, 
-            args.sample_path,
-            (args.prop_min, args.prop_max),
-            args.batch_size, 
-            args.device,
-            args.from_node_distr,
-            args.guidance_strength,
+            model_path=args.model_path, 
+            dataset_path=args.dataset_path,
+            num_samples_per_data=args.num_samples_per_data, 
+            save_path=args.sample_path,
+            prop_minmax=(args.prop_min, args.prop_max),
+            batch_size=args.batch_size, 
+            device=args.device,
+            from_node_distr=args.from_node_distr,
+            guidance_dict=guidance_dict,
+            n_metals=args.n_metals,
+            n_samples_per_metal=args.n_samples_per_metal,
         )
