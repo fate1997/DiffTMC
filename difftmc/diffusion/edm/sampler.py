@@ -177,7 +177,6 @@ class EDMSampler:
             z = torch.zeros_like(ligand_mask.squeeze(-1)).long()
             z[0] = data.z[0]
             data.z = z
-            print(batch.shape)
         
         if save_traj:
             traj['p'].append(p)
@@ -226,14 +225,14 @@ class EDMSampler:
         # 3. Apply guidance
         score_p_guidance = 0.0
         with torch.enable_grad():
-            p_t = p.detach().clone()
-            p_t.requires_grad = True
+            p = p.detach().clone()
+            p.requires_grad = True
             x_t = x
             ligand_mask_t = ligand_mask
             batch_t = batch
             
             guidance_output: GuidanceOutput = guidance(
-                p=p_t,
+                p=p,
                 x=x_t,
                 ligand_mask=ligand_mask_t,
                 batch=batch_t
@@ -245,10 +244,10 @@ class EDMSampler:
             energy_p = guidance_output.energy
             
             if torch.isclose(energy_p, torch.tensor(0.0, device=p.device)):
-                grad_p = torch.zeros_like(p_t)
+                grad_p = torch.zeros_like(p)
             else:
-                grad_p = -torch.autograd.grad(energy_p, p_t)[0]
-            score_p_guidance = grad_p * ligand_mask_t
+                grad_p = -torch.autograd.grad(energy_p, p)[0]
+            score_p_guidance = grad_p * ligand_mask
             
             # Detect when the guidance changes the number of atoms (symmetry)
             if p_t.shape[0] != p.shape[0]:
