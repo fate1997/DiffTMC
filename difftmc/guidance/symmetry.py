@@ -1,12 +1,10 @@
 from typing import Tuple
 
 import torch
-from torch_geometric.nn import knn
-from torch_geometric.utils import unbatch
 
-from difftmc.guidance.base import Guidance
+from difftmc.guidance.base import Guidance, GuidanceOutput
 from difftmc.guidance.util import register
-from difftmc.guidance.symmetry_util import get_point_group
+from difftmc.guidance.symmetry_util import get_point_group, subsample
 
 
 @register(name='symmetry')
@@ -14,28 +12,59 @@ class SymmetryGuidance(Guidance):
     def __init__(
         self,
         G: str,
-        scale: float = 10,
     ):
         super().__init__()
         self.G = get_point_group(G)
-        self.scale = scale
 
-    def forward(
+    def forward_no_batch(
         self, 
         p: torch.Tensor, 
         x: torch.Tensor, 
-        batch: torch.Tensor = None
-    ) -> Tuple[torch.Tensor, torch.Tensor]:
+        ligand_mask: torch.Tensor,
+    ) -> GuidanceOutput:
         self.G = self.G.to(p.device)
-        pos_list = unbatch(p, batch)
-        symmetry_energy = torch.tensor(0.0, device=p.device)
-        for pos in pos_list:
-            group_batch = torch.repeat_interleave(torch.arange(self.G.shape[0], device=p.device), pos.shape[0], dim=0)
-            pos_aug = torch.einsum('gij,nj->gni', self.G, pos).reshape(-1, 3)
-            pos_repeat = pos.repeat(self.G.shape[0], 1)
-            src, dst = knn(pos_aug, pos_repeat, k=1, batch_x=group_batch, batch_y=group_batch)
-            dist = (pos_aug[dst] - pos_repeat[src]).norm(dim=-1)
-            dist = dist / (pos_repeat[src].norm(dim=-1) + 1e-8)
-            symmetry_energy += dist.mean() * self.scale
+        p, x, ligand_mask = self.expand_asymm_unit(p, x, ligand_mask)
+        return GuidanceOutput(
+            p=p,
+            x=x,
+            ligand_mask=ligand_mask,
+            energy=0.0
+        )
+    
+    def expand_asymm_unit(
+        self, 
+        p: torch.Tensor,
+        x: torch.Tensor,
+        ligand_mask: torch.Tensor,
+    ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        k = self.G.shape[0]
+        x = torch.cat([x] * k, dim=0)
+        final_mask = torch.cat([torch.ones_like(ligand_mask)] + [ligand_mask]*(k-1), dim=0)
+        ligand_mask = torch.cat([ligand_mask] * k, dim=0)
         
-        return symmetry_energy, None
+        p_tesslated = p.clone()
+        p_tesslated = torch.einsum('gij,nj->gni', self.G, p_tesslated).reshape(-1, 3)
+        p = p_tesslated * ligand_mask + torch.cat([p] * k, dim=0) * (1 - ligand_mask)
+        # subsampled_mask = subsample(p, self.G, self.num_repeats)
+        # final_mask = subsampled_mask & final_mask.squeeze().bool()
+        final_mask = final_mask.nonzero(as_tuple=True)[0]
+        
+        p = p[final_mask]
+        x = x[final_mask]
+        ligand_mask = ligand_mask[final_mask]
+        return p, x, ligand_mask
+    
+    def _post_process(
+        self,
+        p: torch.Tensor,
+        x: torch.Tensor,
+        ligand_mask: torch.Tensor,
+        batch: torch.Tensor,
+    ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        guidance_output = self(p=p, x=x, ligand_mask=ligand_mask, batch=batch)
+        return (
+            guidance_output.p, 
+            guidance_output.x, 
+            guidance_output.ligand_mask, 
+            guidance_output.batch,
+        )

@@ -1,53 +1,10 @@
-import math
-from itertools import product
+# Adapted from:
+# https://github.com/generatebio/chroma/blob/main/chroma/layers/structure/symmetry.py
+
+from typing import Literal, Optional
 
 import numpy as np
 import torch
-    
-TAU = 0.5 * (1 + math.sqrt(5))
-
-ROT_DICT = {
-    "O": [
-        [[0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]],
-        [[0.0, 0.0, 1.0], [-1.0, 0.0, 0.0], [0.0, -1.0, 0.0]],
-        [[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]],
-        [[0.0, 0.0, 1.0], [0.0, -1.0, 0.0], [1.0, 0.0, 0.0]],
-        [[-1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]],
-        [[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]],
-        [[0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]],
-        [[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
-        [[-1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, 1.0]],
-        [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
-        [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]],
-        [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]],
-        [[0.0, -1.0, 0.0], [0.0, 0.0, 1.0], [-1.0, 0.0, 0.0]],
-        [[0.0, 1.0, 0.0], [0.0, 0.0, -1.0], [-1.0, 0.0, 0.0]],
-        [[0.0, 0.0, -1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]],
-        [[0.0, 0.0, -1.0], [1.0, 0.0, 0.0], [0.0, -1.0, 0.0]],
-        [[0.0, 0.0, -1.0], [-1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
-        [[0.0, -1.0, 0.0], [0.0, 0.0, -1.0], [1.0, 0.0, 0.0]],
-        [[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]],
-        [[-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]],
-        [[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]],
-        [[0.0, -1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, -1.0]],
-        [[0.0, 0.0, -1.0], [0.0, -1.0, 0.0], [-1.0, 0.0, 0.0]],
-        [[-1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, -1.0, 0.0]],
-    ],
-    "T": [
-        [[-1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, 1.0]],
-        [[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]],
-        [[0.0, 0.0, -1.0], [1.0, 0.0, 0.0], [0.0, -1.0, 0.0]],
-        [[0.0, 0.0, -1.0], [-1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
-        [[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
-        [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
-        [[-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]],
-        [[0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]],
-        [[0.0, 0.0, 1.0], [-1.0, 0.0, 0.0], [0.0, -1.0, 0.0]],
-        [[0.0, -1.0, 0.0], [0.0, 0.0, 1.0], [-1.0, 0.0, 0.0]],
-        [[0.0, 1.0, 0.0], [0.0, 0.0, -1.0], [-1.0, 0.0, 0.0]],
-        [[0.0, -1.0, 0.0], [0.0, 0.0, -1.0], [1.0, 0.0, 0.0]],
-    ],
-}
 
 
 def get_point_group(group: str) -> torch.Tensor:
@@ -61,14 +18,15 @@ def get_point_group(group: str) -> torch.Tensor:
     """
     if group.startswith("C"):
         n = group.split("_")[1]
-        G = get_Cn_groups(int(n))
+        if n == "s":
+            G = get_mirror_group()
+        elif n == "i":
+            G = get_inversion_group()
+        else:
+            G = get_Cn_groups(int(n))
     elif group.startswith("D"):
         n = group.split("_")[1]
         G = get_Dn_groups(int(n))
-    elif group == "I":
-        G = get_I_rotations()
-    elif group == "O" or group == "T":
-        G = torch.Tensor(np.array(ROT_DICT[group]))
     else:
         raise ValueError("{ } not available".format(group))
 
@@ -127,40 +85,59 @@ def get_Dn_groups(n: int) -> torch.Tensor:
     return torch.Tensor(np.array(G))
 
 
-def get_I_rotations(tree_depth: int = 5) -> torch.Tensor:
-    """get rotation matrices for the Icosahedral group (I)
+def get_mirror_group(
+    plane: Literal["yz", "xz", "xy"]="yz",
+    return_E: bool=True,
+) -> torch.Tensor:
+    """Get mirror group for yz-plane"""
+    E = torch.eye(3)
+    if plane == "yz":
+        mirror = E.clone()
+        mirror[0, 0] = -1
+    elif plane == "xz":
+        mirror = E.clone()
+        mirror[1, 1] = -1
+    elif plane == "xy":
+        mirror = E.clone()
+        mirror[2, 2] = -1
+    if return_E:
+        return torch.stack([E, mirror])
+    else:
+        return mirror.unsqueeze(0)
 
-    Returns:
-        torch.Tensor: 60 x 3 x 3
-    """
 
-    tree_depth = 5  # tree traverse depth
+def get_inversion_group(return_E: bool=True) -> torch.Tensor:
+    E = torch.eye(3)
+    if return_E:
+        return torch.stack([E, -E])
+    else:
+        return -E.unsqueeze(0)
 
-    g1 = torch.Tensor([[-1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, 1.0]])
-    g2 = torch.Tensor([[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
-    g3 = torch.Tensor(
-        [
-            [0.5, -0.5 * TAU, 0.5 / TAU],
-            [0.5 * TAU, 0.5 / TAU, -0.5],
-            [0.5 / TAU, 0.5, 0.5 * TAU],
-        ]
+
+def subsample(
+    pos: torch.Tensor,
+    G: torch.Tensor,
+    knbr: int,
+    seed: Optional[int]=None,
+) -> torch.Tensor:
+    """Subsample the positions of the atoms in the unit cell"""
+    if knbr > G.shape[0] - 1:
+        knbr = G.shape[0] - 1
+    
+    G_order = G.shape[0]
+    num_atoms = pos.shape[0] // G_order
+    pos_com = pos.reshape(1, G_order, -1, 3).mean(-2)
+    
+    if seed is None:
+        seed = torch.randint(0, G_order, (1,)).item()
+    
+
+    dist = (
+        (pos_com.unsqueeze(-2) - pos_com.unsqueeze(-3)).pow(2).sum(-1).sqrt()
     )
-    # g4 = torch.Tensor([[-1., 0., 0.], [0., -1., 0.], [0., 0., -1.]]) reflection operation
-    generators = [g1, g2, g3]
-
-    gen1 = generators
-    gen2 = generators
-
-    sym_ops = []
-
-    # todo: there is probably better way to do this
-    # brute force search by traversing the Caley graph
-    for itr in range(tree_depth):
-        mat_prod = [mat_pair[0] @ mat_pair[1] for mat_pair in product(gen1, gen2)]
-        sym_ops += mat_prod
-        gen1 = mat_prod
-
-    # find unique rotation matrices
-    sym_ops = torch.unique(torch.round(torch.stack(sym_ops, dim=0), decimals=6), dim=0)
-
-    return sym_ops
+    subdomain_idx = dist[0, seed].topk(knbr + 1, largest=False)[1]
+    full_idx = torch.arange(num_atoms).unsqueeze(0).to(pos.device) + subdomain_idx.view(-1, 1) * num_atoms
+    flat_idx = full_idx.flatten()
+    mask = torch.zeros(pos.shape[0], dtype=torch.bool).to(pos.device)
+    mask[flat_idx] = True
+    return mask
