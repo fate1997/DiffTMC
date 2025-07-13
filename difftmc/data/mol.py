@@ -8,6 +8,7 @@ from rdkit import Chem
 from rdkit.Geometry import Point3D
 from torch_geometric.data import Data
 from torch_geometric.utils import subgraph
+from pymatgen.core.structure import Molecule
 
 from difftmc.constants import BOND_ORDER_MAP
 from difftmc.data.bond import BondBuilder, OBBondBuilder
@@ -157,6 +158,11 @@ class TMC(Data):
                 self.atom_num, self.pos, self.edge_index, self.edge_attr
             )
             mol = Chem.MolFromMolBlock(sdf_str, removeHs=False)
+        return mol
+    
+    def to_pymatgen(self) -> Molecule:
+        xyz_str = get_xyz_str(self.atom_num, self.pos)
+        mol = Molecule.from_str(xyz_str, fmt='xyz')
         return mol
     
     def extract_ligands(self) -> List[Chem.Mol]:
