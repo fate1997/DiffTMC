@@ -12,6 +12,7 @@ from difftmc.context.none import NoneContextModel
 from difftmc.denoiser.base import Denoiser
 from difftmc.diffusion.edm.loss import EDMLoss
 from difftmc.diffusion.edm.sampler import EDMSampler
+from difftmc.guidance.base import ComposedGuidance
 from difftmc.guidance.util import get_guidance
 from difftmc.noiser.base import Noiser
 
@@ -50,6 +51,7 @@ class EDM(nn.Module):
         guidance_dict: Dict[str, Dict[str, Any]] = None,
         xyz_folder: str = None,
         sdf_folder: str = None,
+        save_traj: bool = False,
     ):
         """Sample molecules from the EDM model.
         """
@@ -61,8 +63,9 @@ class EDM(nn.Module):
             guidances = []
             for name, params in guidance_dict.items():
                 guidances.append(get_guidance(name, **params))
+            guidances = ComposedGuidance(guidances)
         
-        out = sampler.sample(data, guidances, context)
+        out = sampler.sample(data, guidances, context, save_traj=save_traj)
         mols = out.mols
         if xyz_folder is not None:
             os.makedirs(xyz_folder, exist_ok=True)
