@@ -30,6 +30,7 @@ def sample(
     n_metals: int = 100,
     n_samples_per_metal: int = 100,
 ):
+    # 1. Load model and context
     edm = EDM.from_file(model_path)
     edm = edm.eval().cuda() if device == 'cuda' else edm.eval()
     if edm.context_model.context_node_nf != 0:
@@ -40,7 +41,10 @@ def sample(
             max_y = torch.tensor(prop_minmax[1], device=device)
         y_distr = Uniform(min_y, max_y)
     
+    # 2. Load dataset
     dataset = TMCDataset.from_processed(dataset_path)
+    
+    # 3. Reform data
     reformed_data_list = []
     if from_node_distr:
         metal_distr = MetalDistr.from_dataset(dataset)
@@ -58,6 +62,10 @@ def sample(
                     num_nodes = num_nodes // 2
                 else:
                     num_nodes = num_nodes // int(n)
+            if 'coordination' in guidance_dict:
+                guidance_dict['coordination']['unique_atom_nums'] = dataset.unique_atom_nums.detach().cpu().tolist()
+                guidance_dict['coordination']['metal'] = metal
+            
             for n in num_nodes.tolist():
                 y = torch.zeros((1, len(dataset.label_cols)), dtype=torch.float)
                 if edm.context_model.context_node_nf != 0:
@@ -65,6 +73,7 @@ def sample(
                     y[:, edm.context_model.prop_ids] = sampled_y
                 reformed_data = TMC.from_metal(metal, n, dataset.unique_atom_nums, y=y)
                 reformed_data_list.append(reformed_data)
+    
     else:
         for i, data in enumerate(dataset):
             num_nodes = np.random.choice(range(6, 21), num_samples_per_data)
@@ -77,6 +86,7 @@ def sample(
                 reformed_data.y = y
                 reformed_data.prev_id = i
                 reformed_data_list.append(reformed_data)
+    
     # reformed_data_list = reformed_data_list[:15]
     loader = DataLoader(reformed_data_list, batch_size=batch_size, shuffle=False)
     

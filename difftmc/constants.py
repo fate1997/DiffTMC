@@ -112,3 +112,7 @@ MAX_VALENCE = {
     35: 1,  # Bromine (Br)
     53: 1   # Iodine (I)
 }
+
+DEFAULT_UNIQUE_ATOM_NUMS = [
+    1, 6, 7, 8, 9, 15, 16, 17, 24, 25, 26, 27, 28, 29, 30, 35, 0
+]

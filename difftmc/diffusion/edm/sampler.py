@@ -278,6 +278,7 @@ class EDMSampler:
         score_p = - p_eps_hat / sigma_t
         score_x = - x_eps_hat / sigma_t
         score_p = score_p + score_p_guidance
+        # print(f'energy_p: {energy_p.item():.4f}, score_p: {score_p.mean().item():.4f}, score_p_guidance: {score_p_guidance.mean().item():.4f}')
         score = torch.cat([score_p, score_x], dim=1)
         
         # 5. Update positions and atom types
