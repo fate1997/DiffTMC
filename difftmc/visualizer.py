@@ -18,6 +18,7 @@ def visualize_traj(
     view.animate({'loop': 'forward', 'interval': interval})
     view.zoomTo()
     view.show()
+    return view
 
 
 def visualize_mol(
