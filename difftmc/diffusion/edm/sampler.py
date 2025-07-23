@@ -84,7 +84,7 @@ class EDMSamplerOutput:
     def view_traj(self, idx: int=0, interval: int=100):
         atom_num = [mol.atom_num for mol in self.mol_trajs[idx]]
         pos = [mol.pos for mol in self.mol_trajs[idx]]
-        visualize_traj(atom_num, pos, interval)
+        return visualize_traj(atom_num, pos, interval)
     
     def _update_atom_num(self, tmcs: List[TMC], from_attr:str = 'xz'):
         for tmc in tmcs:
@@ -133,6 +133,10 @@ class EDMSampler:
             p_traj = p.clone()
             x_traj = x.clone()
             if hasattr(guidance, '_post_process'):
+                metadata = {
+                    'initial_p': p.clone(),
+                    'initial_x': x.clone(),
+                }
                 p_traj, x_traj, _, _ = guidance._post_process(
                     p_traj, x_traj, ligand_mask, batch
                 )
@@ -182,10 +186,10 @@ class EDMSampler:
             traj['p'].append(p)
             traj['x'].append(x)
         
-        metadata = {
+        metadata.update({
             'ligand_mask': ligand_mask,
             'z': data.z,
-        }
+        })
         return EDMSamplerOutput(
             x=x, 
             pos=p, 
