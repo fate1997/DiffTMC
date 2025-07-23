@@ -7,6 +7,50 @@ import numpy as np
 import torch
 
 
+ROT_DICT = {
+    "O": [
+        [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+        [[0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]],
+        [[0.0, 0.0, 1.0], [-1.0, 0.0, 0.0], [0.0, -1.0, 0.0]],
+        [[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]],
+        [[0.0, 0.0, 1.0], [0.0, -1.0, 0.0], [1.0, 0.0, 0.0]],
+        [[-1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]],
+        [[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]],
+        [[0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]],
+        [[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+        [[-1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, 1.0]],
+        [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]],
+        [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]],
+        [[0.0, -1.0, 0.0], [0.0, 0.0, 1.0], [-1.0, 0.0, 0.0]],
+        [[0.0, 1.0, 0.0], [0.0, 0.0, -1.0], [-1.0, 0.0, 0.0]],
+        [[0.0, 0.0, -1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]],
+        [[0.0, 0.0, -1.0], [1.0, 0.0, 0.0], [0.0, -1.0, 0.0]],
+        [[0.0, 0.0, -1.0], [-1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+        [[0.0, -1.0, 0.0], [0.0, 0.0, -1.0], [1.0, 0.0, 0.0]],
+        [[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]],
+        [[-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]],
+        [[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]],
+        [[0.0, -1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, -1.0]],
+        [[0.0, 0.0, -1.0], [0.0, -1.0, 0.0], [-1.0, 0.0, 0.0]],
+        [[-1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, -1.0, 0.0]],
+    ],
+    "T": [
+        [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+        [[-1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, 1.0]],
+        [[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]],
+        [[0.0, 0.0, -1.0], [1.0, 0.0, 0.0], [0.0, -1.0, 0.0]],
+        [[0.0, 0.0, -1.0], [-1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+        [[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+        [[-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]],
+        [[0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]],
+        [[0.0, 0.0, 1.0], [-1.0, 0.0, 0.0], [0.0, -1.0, 0.0]],
+        [[0.0, -1.0, 0.0], [0.0, 0.0, 1.0], [-1.0, 0.0, 0.0]],
+        [[0.0, 1.0, 0.0], [0.0, 0.0, -1.0], [-1.0, 0.0, 0.0]],
+        [[0.0, -1.0, 0.0], [0.0, 0.0, -1.0], [1.0, 0.0, 0.0]],
+    ],
+}
+
+
 def get_point_group(group: str) -> torch.Tensor:
     """get representation of group elements at torch.Tensor
 
@@ -27,6 +71,8 @@ def get_point_group(group: str) -> torch.Tensor:
     elif group.startswith("D"):
         n = group.split("_")[1]
         G = get_Dn_groups(int(n))
+    elif group == "O" or group == "T":
+        G = torch.Tensor(np.array(ROT_DICT[group]))
     else:
         raise ValueError("{ } not available".format(group))
 
@@ -82,6 +128,9 @@ def get_Dn_groups(n: int) -> torch.Tensor:
         G.append(c_new)
         c = c_new
         G.append(b @ c)
+    # move identity to the first position
+    identity_idx = [i for i, g in enumerate(G) if np.allclose(g, np.eye(3))]
+    G = [G[identity_idx[0]]] + [G[i] for i in range(len(G)) if i != identity_idx[0]]
     return torch.Tensor(np.array(G))
 
 
@@ -127,15 +176,17 @@ def subsample(
     G_order = G.shape[0]
     num_atoms = pos.shape[0] // G_order
     pos_com = pos.reshape(1, G_order, -1, 3).mean(-2)
-    
+        
     if seed is None:
         seed = torch.randint(0, G_order, (1,)).item()
-    
-
     dist = (
         (pos_com.unsqueeze(-2) - pos_com.unsqueeze(-3)).pow(2).sum(-1).sqrt()
     )
-    subdomain_idx = dist[0, seed].topk(knbr + 1, largest=False)[1]
+    
+    subdomain_idx = dist[0, seed].topk(knbr-1, largest=False)[1]
+    subdomain_idx = torch.cat([torch.tensor([0]).to(pos.device), subdomain_idx])
+    subdomain_idx = torch.unique(subdomain_idx)
+    print(f'subdomain_idx: {subdomain_idx}')
     full_idx = torch.arange(num_atoms).unsqueeze(0).to(pos.device) + subdomain_idx.view(-1, 1) * num_atoms
     flat_idx = full_idx.flatten()
     mask = torch.zeros(pos.shape[0], dtype=torch.bool).to(pos.device)
