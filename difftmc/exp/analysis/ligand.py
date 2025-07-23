@@ -21,10 +21,13 @@ def extract_rdmols(dataset: List[TMC]):
 
 def eval_vun(
     sample_dataset: List[TMC],
-    train_dataset: List[TMC],
+    train_dataset: List[TMC] | List[Chem.Mol],
 ) -> dict:
     sample_tmc = extract_rdmols(sample_dataset)
-    train_tmc = extract_rdmols(train_dataset)
+    if isinstance(train_dataset[0], TMC):
+        train_tmc = extract_rdmols(train_dataset)
+    else:
+        train_tmc = train_dataset
     
     # Validity
     validity = [tmc is not None for tmc in sample_tmc]
