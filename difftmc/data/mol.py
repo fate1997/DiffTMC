@@ -95,29 +95,27 @@ class TMC(Data):
                 f.write(content)
         return content
     
-    def remove_hydrogen(self) -> 'TMC':
-        notH_mask = self.z != 1
-        notH_ids = torch.where(notH_mask)[0]
+    def get_subpart(self, ids: torch.Tensor) -> 'TMC':
         if self.edge_index is not None:
             edge_index, edge_attr = subgraph(
-                notH_ids, self.edge_index, self.edge_attr, relabel_nodes=True
+                ids, self.edge_index, self.edge_attr, relabel_nodes=True
             )
         else:
             edge_index, edge_attr = None, None
 
-        pos = self.pos[notH_mask]
-        z = self.z[notH_mask]
-        x = self.x[notH_mask]
+        pos = self.pos[ids]
+        z = self.z[ids]
+        x = self.x[ids]
         if getattr(self, 'ligand_mask', None) is not None:
-            ligand_mask = self.ligand_mask[notH_mask]
+            ligand_mask = self.ligand_mask[ids]
         else:
             ligand_mask = None
         if getattr(self, 'ligand_group', None) is not None:
-            ligand_group = self.ligand_group[notH_mask]
+            ligand_group = self.ligand_group[ids]
         else:
             ligand_group = None
         if getattr(self, 'atom_num', None) is not None:
-            atom_num = self.atom_num[notH_mask]
+            atom_num = self.atom_num[ids]
         else:
             atom_num = None
         desc = getattr(self, 'desc', None)
@@ -135,6 +133,11 @@ class TMC(Data):
             ligand_mask=ligand_mask,
             atom_num=atom_num
         )
+    
+    def remove_hydrogen(self) -> 'TMC':
+        notH_mask = self.z != 1
+        notH_ids = torch.where(notH_mask)[0]
+        return self.get_subpart(notH_ids)
     
     def to_mol3d(self) -> mol3D:
         if (self.atom_num == 0).any():
@@ -214,6 +217,17 @@ class TMC(Data):
             conf.SetAtomPosition(i, Point3D(x,y,z))
         mol.AddConformer(conf)
         return mol
+    
+    def extract_metal_frag(self) -> 'TMC':
+        mol3d = self.to_mol3d()
+        frags = mol3d.getfragmentlists()
+        if len(frags) == 1:
+            return self
+        else:
+            frag_with_metal = [frag for frag in frags if 0 in frag]
+            assert len(frag_with_metal) == 1
+            frag_with_metal = frag_with_metal[0]
+            return self.get_subpart(torch.tensor(frag_with_metal))
 
     def reform(self, ligand_size: int, add_batch: bool=True) -> 'TMC':
         new_data = {}
