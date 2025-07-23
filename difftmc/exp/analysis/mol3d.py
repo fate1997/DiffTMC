@@ -233,6 +233,8 @@ class TMCEvaluator(metaclass=RegistryMeta):
         atom_num = np.array([ELEMENT2NUM[a.symbol()] for a in mol3d.getAtoms()])
         try:
             max_valence = np.vectorize(MAX_VALENCE.get)(atom_num[1:])
+            if None in max_valence:
+                return False
         except:
             return False
         mol3d.convert2OBMol()
