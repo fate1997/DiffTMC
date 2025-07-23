@@ -25,7 +25,8 @@ class CoordinationGuidance(Guidance):
         super().__init__()
         self.strength = strength
         self.coordination_num = coordination_num
-        
+        # replace 0 in unique_atom_nums with 6
+        unique_atom_nums = [6 if i == 0 else i for i in unique_atom_nums]
         cutoff = torch.tensor([
             RADIUS_COEFF * (atom3D(Sym=NUM2ELEMENT[metal]).rad + atom3D(Sym=NUM2ELEMENT[i]).rad)
             for i in unique_atom_nums
