@@ -41,12 +41,13 @@ def main():
     
     # 1. Load dataset
     processed_path = os.path.join(args.processed_dir, 'train.pt')
-    train_dataset = TMCDataset('datasets',
-                     ['x', 'pos', 'z'], 
-                    processed_path=processed_path, 
-                    force_reload=False,
-                    n_samples=-1,
-                    )
+    train_dataset = TMCDataset(
+        root='datasets',
+        feature_names=['x', 'pos', 'z'], 
+        processed_path=processed_path, 
+        force_reload=False,
+        n_samples=-1,
+    )
 
     train_loader = DataLoader(train_dataset, batch_size=args.batch_size, shuffle=True)
     
