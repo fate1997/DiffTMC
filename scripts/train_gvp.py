@@ -24,7 +24,7 @@ def parse_args():
     parser.add_argument('--num-epochs', type=int, default=3000)
     parser.add_argument('--save-every', type=int, default=10)
     parser.add_argument('--report-every', type=int, default=100000000)
-    parser.add_argument('--context', choices=AVAIL_CONTEXT.keys(), default='none')
+    parser.add_argument('--context', nargs='+', choices=AVAIL_CONTEXT.keys(), default=['none'])
     parser.add_argument('--prop', type=str, nargs='+', default=['HL_Gap'])
     parser.add_argument('--device', type=str, default='cuda')
     parser.add_argument('--processed-dir', type=str, default='datasets/tmqm/processed')
@@ -58,7 +58,7 @@ def main():
     for prop in args.prop:
         prop_ids.append(train_dataset.label_cols.index(prop))
     context_model = get_context_model(
-        args.context,
+        *args.context,
         loader=train_loader,
         prop_ids=prop_ids,
         device=args.device
