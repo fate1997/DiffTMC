@@ -116,3 +116,5 @@ MAX_VALENCE = {
 DEFAULT_UNIQUE_ATOM_NUMS = [
     1, 6, 7, 8, 9, 15, 16, 17, 24, 25, 26, 27, 28, 29, 30, 35, 0
 ]
+
+CHARGE_CHOICES = [-1, 0, 1]

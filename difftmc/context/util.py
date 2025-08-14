@@ -1,4 +1,8 @@
 import typing
+from typing import List
+
+import torch
+from torch_geometric.data import Batch
 
 if typing.TYPE_CHECKING:
     from difftmc.context.base import ContextModel
@@ -17,6 +21,7 @@ def register(cls=None, *, name=None):
             local_name = name
         if local_name in AVAIL_CONTEXT:
             raise ValueError(f'Already registered model with name: {local_name}')
+        cls.name = local_name
         AVAIL_CONTEXT[local_name] = cls
         return cls
 
@@ -26,7 +31,9 @@ def register(cls=None, *, name=None):
         return _register(cls)
 
 
-def get_context_model(name, **kwargs) -> 'ContextModel':
-    if name not in AVAIL_CONTEXT:
-        raise KeyError(f'Allowed models: {list(AVAIL_CONTEXT.keys())}')
-    return AVAIL_CONTEXT[name](**kwargs)
+def get_context_models(*names, **kwargs) -> List['ContextModel']:
+    try:
+        context_models = [AVAIL_CONTEXT[name](**kwargs) for name in names]
+    except KeyError:
+        raise KeyError(f'Allowed context models: {list(AVAIL_CONTEXT.keys())}')
+    return context_models

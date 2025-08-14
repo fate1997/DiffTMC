@@ -14,6 +14,7 @@ from torch.nn import functional as F
 from torch_geometric.data import Dataset, download_url, extract_gz
 from tqdm import tqdm
 
+from difftmc.constants import CHARGE_CHOICES
 from difftmc.data.featurizer import ComposeFeaturizer
 from difftmc.data.mol import TMC
 from difftmc.data.util import (ELEMENT2NUM, TMQM_URL, move_atom_to_top,
@@ -95,19 +96,25 @@ class TMCDataset(Dataset):
         
         xyz_list = []
         csd_codes = []
+        charges = []
         for raw_path in raw_paths:
             with open(raw_path) as f:
                 xyzs = f.read().split('\n\n')[:-1]
                 for xyz in xyzs:
                     csd_code = xyz.split('\n')[1][11:17]
+                    charge = int(xyz.split('\n')[1].split('|')[1].strip().split('=')[1])
+                    if charge not in CHARGE_CHOICES:
+                        continue
                     csd_codes.append(csd_code)
+                    charges.append(charge)
                     xyz_list.append(xyz)
         
         df = pd.read_csv(raw_paths[-1], sep=';')
         df = df.drop(columns=['CSD_years'])
-        self.label_cols = df.columns[1:].tolist()
+        self.label_cols = df.columns[1:].tolist() + ['charge']
         df.set_index('CSD_code', inplace=True)
-        y_list = df.loc[csd_codes].values.tolist()
+        charges = np.array(charges).reshape(-1, 1)
+        y_list = np.concatenate([df.loc[csd_codes].values, charges], axis=1)
         return xyz_list, y_list
     
     def _prepare_omol_raw(self) -> Tuple[List[str], List[torch.Tensor]]:

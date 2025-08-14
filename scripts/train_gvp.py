@@ -4,7 +4,8 @@ import os
 from torch_geometric.loader import DataLoader
 from omegaconf import OmegaConf
 
-from difftmc.context.util import AVAIL_CONTEXT, get_context_model
+from difftmc.context.util import AVAIL_CONTEXT
+from difftmc.context.base import get_context_model
 from difftmc.data import TMCDataset
 from difftmc.data.distr import NodeDistr
 from difftmc.denoiser import GVPDenoiser

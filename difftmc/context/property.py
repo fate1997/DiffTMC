@@ -26,8 +26,11 @@ class PropertyContextModel(ContextModel):
 
     def forward(self, batch: Batch) -> torch.Tensor:
         y = batch.y[:, self.prop_ids]
-        y = self.normalizer.normalize(y)[batch.batch]
+        y = self.normalizer.normalize(y)
         return y
+
+    def sample(self, batch: Batch) -> torch.Tensor:
+        return torch.randn(self.context_node_nf)
 
     @property
     def context_node_nf(self):

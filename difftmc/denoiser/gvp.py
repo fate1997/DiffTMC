@@ -419,7 +419,7 @@ class GVPDenoiser(Denoiser):
         # 2. Forward pass through GVP
         h = self.h_embedding(h)
         if context is not None:
-            h = torch.cat([h, context], dim=1)
+            h = torch.cat([h, context[batch]], dim=1)
         h_final, vel = self.gvp(h, x, edge_index)
         h_final = self.h_embedding_out(h_final)
         vel = vel.squeeze(1)

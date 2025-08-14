@@ -332,7 +332,7 @@ class EGNNDenoiser(Denoiser):
             batch = torch.zeros(x.shape[0], dtype=torch.long, device=x.device)
         h = torch.cat([h, t[batch]], dim=1)
         if context is not None:
-            h = torch.cat([h, context], dim=1)
+            h = torch.cat([h, context[batch]], dim=1)
         if edge_index is None:
             edge_index = radius_graph(x, r=1e+50, batch=batch, max_num_neighbors=100)
 
