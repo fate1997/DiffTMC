@@ -84,6 +84,38 @@ class MetalWiseNodeDistr(Distr):
         return self.distrs[metal_type].sample(n_samples)
 
 
+class MetalWiseChargeDistr(Distr):
+    def __init__(self, charges: Dict[str, Dict[int, int]]):
+        self.distrs = {}
+        self.values = {}
+        for metal in charges:
+            print(set(charges[metal]))
+            count = Counter(charges[metal])
+            values, counts = zip(*count.items())
+            prob = np.array(counts)
+            prob = prob / prob.sum()
+            self.distrs[metal] = Categorical(torch.from_numpy(prob).float())
+            self.values[metal] = torch.tensor(values)
+    
+    @classmethod
+    def from_dataset(cls, dataset: TMCDataset) -> 'MetalWiseChargeDistr':
+        charges = defaultdict(list)
+        for data in dataset:
+            metal = data.z[0].item()
+            metal = NUM2ELEMENT[metal]
+            charges[metal].append(data.y[:, -1].item())
+        return cls(dict(charges))
+
+    def sample(
+        self, 
+        n_samples: int = 1, 
+        metal_type: Union[str, int] = 'Fe'
+    ) -> torch.Tensor:
+        if isinstance(metal_type, int):
+            metal_type = NUM2ELEMENT[metal_type]
+        idx = self.distrs[metal_type].sample((n_samples,))
+        return self.values[metal_type][idx]
+
 class MetalDistr(NodeDistr):
     def __init__(self, histogram):
         super().__init__(histogram)
