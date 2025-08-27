@@ -129,6 +129,7 @@ class EDMSampler:
         p, x = z.split([3, model.num_atom_types], dim=1) # at t=T
 
         # 3. Sample p(z_s|z_t) iteratively from t = T to t = 0
+        metadata = {}
         if save_traj:
             p_traj = p.clone()
             x_traj = x.clone()
@@ -239,15 +240,16 @@ class EDMSampler:
                 p=p,
                 x=x_t,
                 ligand_mask=ligand_mask_t,
-                batch=batch_t
+                batch=batch_t,
+                t=t
             )
             p_t = guidance_output.p
             x_t = guidance_output.x
             ligand_mask_t = guidance_output.ligand_mask
             batch_t = guidance_output.batch
             energy_p = guidance_output.energy
-            
-            if torch.isclose(energy_p, torch.tensor(0.0, device=p.device)):
+            #!TODO: Directly use the recovered p_0 and x_0 to the coordination guidance
+            if torch.isclose(energy_p, torch.tensor(0.0, device=p.device)) or t[0].item() >= 0.5: #
                 grad_p = torch.zeros_like(p)
             else:
                 grad_p = -torch.autograd.grad(energy_p, p)[0]
@@ -255,8 +257,6 @@ class EDMSampler:
             
             # Detect when the guidance changes the number of atoms (symmetry)
             if p_t.shape[0] != p.shape[0]:
-                context_batch = scatter_mean(context, batch, dim=0)
-                context = context_batch[batch_t]
                 p_eps_hat, x_eps_hat = model.denoiser(
                     t, p_t, x_t, 
                     atom_mask=ligand_mask_t, 
@@ -282,7 +282,7 @@ class EDMSampler:
         score_p = - p_eps_hat / sigma_t
         score_x = - x_eps_hat / sigma_t
         score_p = score_p + score_p_guidance
-        # print(f'energy_p: {energy_p.item():.4f}, score_p: {score_p.mean().item():.4f}, score_p_guidance: {score_p_guidance.mean().item():.4f}')
+        # print(f't: {t[0].item():.4f}, energy_p: {energy_p.item():.4f}, score_p: {score_p.mean().item():.4f}, score_p_guidance: {score_p_guidance.mean().item():.4f}')
         score = torch.cat([score_p, score_x], dim=1)
         
         # 5. Update positions and atom types

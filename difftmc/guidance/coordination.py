@@ -21,6 +21,7 @@ class CoordinationGuidance(Guidance):
         coordination_num: int=4,
         unique_atom_nums: List[int]=DEFAULT_UNIQUE_ATOM_NUMS,
         metal: int=26,
+        t_threshold: float=0.5,
     ):
         super().__init__()
         self.strength = strength
@@ -32,13 +33,22 @@ class CoordinationGuidance(Guidance):
             for i in unique_atom_nums
         ])
         self.cutoff = cutoff
+        self.t_threshold = t_threshold
 
     def forward_no_batch(
         self, 
         p: torch.Tensor, 
         x: torch.Tensor, 
         ligand_mask: torch.Tensor,
+        t: torch.Tensor,
     ) -> GuidanceOutput:
+        if t[0].item() >= self.t_threshold:
+            return GuidanceOutput(
+                p=p,
+                x=x,
+                ligand_mask=ligand_mask,
+                energy=torch.tensor(0.0, device=p.device)
+            )
         # Ensure the number of atoms within coordination distance is correct
         radius = p[1:, :].norm(dim=-1)
         self.cutoff = self.cutoff.to(p.device)

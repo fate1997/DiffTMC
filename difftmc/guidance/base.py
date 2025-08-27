@@ -29,6 +29,7 @@ class Guidance(nn.Module, ABC):
         p: torch.Tensor,
         x: torch.Tensor,
         ligand_mask: torch.Tensor,
+        t: torch.Tensor = None,
     ) -> GuidanceOutput:
         pass
 
@@ -37,7 +38,8 @@ class Guidance(nn.Module, ABC):
         p: torch.Tensor, 
         x: torch.Tensor, 
         ligand_mask: torch.Tensor,
-        batch: torch.Tensor
+        batch: torch.Tensor,
+        t: torch.Tensor
     ) -> GuidanceOutput:
         batch_ids = batch.unique()
         p_batch = []
@@ -51,6 +53,7 @@ class Guidance(nn.Module, ABC):
                 p=p[batch_mask],
                 x=x[batch_mask],
                 ligand_mask=ligand_mask[batch_mask],
+                t=t
             )
             # Detect when the guidance changes the number of atoms (symmetry)
             if output.p.shape[0] != p[batch_mask].shape[0]:
@@ -82,10 +85,11 @@ class ComposedGuidance(Guidance):
         p: torch.Tensor,
         x: torch.Tensor,
         ligand_mask: torch.Tensor,
+        t: torch.Tensor,
     ) -> GuidanceOutput:
         energy = torch.tensor(0.0, device=p.device)
         for guidance in self.guidances:
-            output = guidance.forward_no_batch(p, x, ligand_mask)
+            output = guidance.forward_no_batch(p, x, ligand_mask, t)
             p = output.p
             x = output.x
             ligand_mask = output.ligand_mask
@@ -114,6 +118,7 @@ class IdentityGuidance(Guidance):
         p: torch.Tensor,
         x: torch.Tensor,
         ligand_mask: torch.Tensor,
+        t: torch.Tensor,
     ) -> GuidanceOutput:
         pass
     
@@ -123,6 +128,7 @@ class IdentityGuidance(Guidance):
         x: torch.Tensor,
         ligand_mask: torch.Tensor,
         batch: torch.Tensor,
+        t: torch.Tensor,
     ) -> GuidanceOutput:
         return GuidanceOutput(
             p=p,

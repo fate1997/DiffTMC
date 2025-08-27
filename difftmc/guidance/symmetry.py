@@ -21,6 +21,7 @@ class SymmetryGuidance(Guidance):
         p: torch.Tensor, 
         x: torch.Tensor, 
         ligand_mask: torch.Tensor,
+        t: torch.Tensor,
     ) -> GuidanceOutput:
         self.G = self.G.to(p.device)
         p, x, ligand_mask = self.expand_asymm_unit(p, x, ligand_mask)
@@ -61,7 +62,7 @@ class SymmetryGuidance(Guidance):
         ligand_mask: torch.Tensor,
         batch: torch.Tensor,
     ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-        guidance_output = self(p=p, x=x, ligand_mask=ligand_mask, batch=batch)
+        guidance_output = self(p=p, x=x, ligand_mask=ligand_mask, batch=batch, t=None)
         return (
             guidance_output.p, 
             guidance_output.x, 

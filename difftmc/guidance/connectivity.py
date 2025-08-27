@@ -16,6 +16,7 @@ class ConnectivityGuidance(Guidance):
         p: torch.Tensor,
         x: torch.Tensor,
         ligand_mask: torch.Tensor,
+        t: torch.Tensor,
     ) -> GuidanceOutput:
         distance_matrix = torch.cdist(p, p)
         A = torch.exp(- distance_matrix ** 2 / (2 * self.sigma ** 2))
