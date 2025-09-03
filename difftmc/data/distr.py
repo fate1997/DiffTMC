@@ -89,7 +89,6 @@ class MetalWiseChargeDistr(Distr):
         self.distrs = {}
         self.values = {}
         for metal in charges:
-            print(set(charges[metal]))
             count = Counter(charges[metal])
             values, counts = zip(*count.items())
             prob = np.array(counts)
