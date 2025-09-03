@@ -57,7 +57,7 @@ class EDMSamplerOutput:
                     for x, pos, z, ligand_mask in \
                     zip(x_lst, pos_lst, z_lst, ligand_mask_lst)
                 ]
-            self._update_atom_num(tmcs)
+            self._update_atom_num(tmcs, from_attr='x')
         else:
             tmcs = [TMC(x=x, pos=pos) for x, pos in zip(x_lst, pos_lst)]
             self._update_atom_num(tmcs, from_attr='x')
@@ -196,7 +196,7 @@ class EDMSampler:
             pos=p, 
             batch=batch, 
             traj=traj, 
-            metadata=metadata,
+            metadata=None,
             unique_atom_nums=model.unique_atom_types
         )
 
