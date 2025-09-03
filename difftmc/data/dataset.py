@@ -111,6 +111,8 @@ class TMCDataset(Dataset):
         
         df = pd.read_csv(raw_paths[-1], sep=';')
         df = df.drop(columns=['CSD_years'])
+        if 'SMILES' in df.columns:
+            df.drop(columns=['SMILES'], inplace=True)
         self.label_cols = df.columns[1:].tolist() + ['charge']
         df.set_index('CSD_code', inplace=True)
         charges = np.array(charges).reshape(-1, 1)
