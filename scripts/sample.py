@@ -88,9 +88,9 @@ def sample(
                     y[:, prop_ids] = sampled_y
                 if getattr(edm.context_model, 'names', None) is not None:
                     if charge is None:
-                        charge = charge_distr.sample(1, metal)
+                        charge_value = charge_distr.sample(1, metal)
                     if 'charge' in edm.context_model.names:
-                        y[:, -1] = charge
+                        y[:, -1] = charge_value
                 reformed_data = TMC.from_metal(metal, n, dataset.unique_atom_nums, y=y)
                 reformed_data_list.append(reformed_data)
     
@@ -109,7 +109,7 @@ def sample(
     
     # reformed_data_list = reformed_data_list[:15]
     loader = DataLoader(reformed_data_list, batch_size=batch_size, shuffle=False)
-    
+
     samples = []
     for reformed_data in tqdm(loader, desc='Sampling'):
         reformed_data = reformed_data.to(device)
