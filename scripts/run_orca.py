@@ -1,8 +1,16 @@
-import os
-from typing import Literal
+import argparse
 import datetime
+import os
 import subprocess
 import time
+from typing import Literal
+
+import torch
+from loguru import logger
+
+from difftmc.data import TMC
+from difftmc.exp.analysis.mol3d import TMCEvaluator
+from difftmc.exp.analysis.ligand import extract_rdmols
 
 
 class ORCARunner:
@@ -19,6 +27,8 @@ class ORCARunner:
     ):
         os.makedirs(workdir, exist_ok=True)
         self.workdir = os.path.abspath(workdir)
+        logger.add(os.path.join(self.workdir, 'orca.log'))
+        logger.info(f"ORCA runner initialized with workdir: {self.workdir}")
         
         self.jobtype = jobtype
         self.functional = functional
@@ -38,9 +48,10 @@ class ORCARunner:
         try:
             out_path = self.run(xyz_path, name, charge, multiplicity)
             gap_a, gap_b = self.get_hl_gap(out_path)
+            logger.info(f"HL gap: {gap_a}, {gap_b}")
             return gap_a, gap_b
         except Exception as e:
-            print(f"Error: {e}")
+            logger.error(f"{xyz_path} Error: {e}")
             return None, None
     
     def prepare_inp(
@@ -108,9 +119,9 @@ class ORCARunner:
             with open(err_path, "a") as f:
                 f.write("\nError termination of ORCA...\n")
                 f.write(result.stderr)
-        print(msg)
+        logger.info(msg)
         end_time = time.time()
-        print(f"Time taken: {end_time - start_time} seconds")
+        logger.info(f"Time taken: {end_time - start_time} seconds")
         return out_path
 
     def get_hl_gap(
@@ -169,9 +180,47 @@ class ORCARunner:
         return gap_a, gap_b
 
 
+def filter_sample(sample: TMC, name: str) -> bool:
+    evaluator = TMCEvaluator()
+    mol3d = sample.to_mol3d()
+    if not evaluator.connectivity(mol3d):
+        logger.info(f"Connectivity: {name} is not connected")
+        return False
+    if evaluator.unknown_shape(mol3d):
+        logger.info(f"Unknown shape: {name} is unknown")
+        return False
+    if not evaluator.non_overlap(mol3d):
+        logger.info(f"Non-overlap: {name} is overlap")
+        return False
+    if extract_rdmols([sample])[0] is None:
+        logger.info(f"RDKit: {name} is not valid")
+        return False
+    return True
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--sample-path', type=str, required=True)
+    args = parser.parse_args()
+    samples = torch.load(args.sample_path, map_location='cpu')
+    for i, sample in enumerate(samples):
+        runner = ORCARunner()
+        sample: TMC
+        if not filter_sample(sample, f"{i}"):
+            continue
+        
+        xyz_dir = os.path.join(runner.workdir, f"xyz")
+        os.makedirs(xyz_dir, exist_ok=True)
+        xyz_path = os.path.join(xyz_dir, f"{i}.xyz")
+        sample.write(xyz_path)
+        charge = int(sample.y[1].item())
+        
+        hl_gap_a, hl_gap_b = runner.cal_hl_gap(xyz_path, charge=charge)
+        if hl_gap_a is None or hl_gap_b is None:
+            continue
+        with open(os.path.join(runner.workdir, f"HOMO-LUMO-GAP.txt"), "a") as f:
+            f.write(f"{i} {xyz_path} {hl_gap_a:.6f} {hl_gap_b:.6f}\n")
+
+
 if __name__ == "__main__":
-    runner = ORCARunner()
-    hl_gap, _ = runner.cal_hl_gap(
-        xyz_path="/rds/general/user/gr123/home/DiffTMC/scripts/orca-test/TULRIC.xyz",
-    )
-    print(hl_gap)
+    main()
