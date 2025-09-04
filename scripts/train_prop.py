@@ -19,6 +19,7 @@ def parse_args():
     parser.add_argument('--num-epochs', type=int, default=1000)
     parser.add_argument('--data-dir', type=str, default='datasets/tmqm/specified-noH')
     parser.add_argument('--batch-size', type=int, default=64)
+    parser.add_argument('--prop-id', type=int, default=4)
     
     return parser.parse_args()
 
@@ -45,7 +46,7 @@ def main():
     # 3. Load context model
     context_model = PropertyContextModel(
         loader=train_loader,
-        prop_ids=[4],
+        prop_ids=[args.prop_id],
         device=torch.device('cuda' if torch.cuda.is_available() else 'cpu'),
     )
     
