@@ -201,10 +201,11 @@ def filter_sample(sample: TMC, name: str) -> bool:
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--sample-path', type=str, required=True)
+    parser.add_argument('--n-cpu', type=int, default=1)
     args = parser.parse_args()
     samples = torch.load(args.sample_path, map_location='cpu')
     for i, sample in enumerate(samples):
-        runner = ORCARunner()
+        runner = ORCARunner(nprocs=args.n_cpu)
         sample: TMC
         if not filter_sample(sample, f"{i}"):
             continue
