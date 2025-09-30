@@ -145,8 +145,8 @@ def train_prop(
         pred_label = context_model.normalizer.denormalize(pred_label)
         y = context_model.normalizer.denormalize(y)
         
-        y_true_list.append(y.cpu().numpy())
-        y_pred_list.append(pred_label.cpu().numpy())
+        y_true_list.append(y.detach().cpu().numpy())
+        y_pred_list.append(pred_label.detach().cpu().numpy())
         names.append(data.name)
     
     y_true = np.concatenate(y_true_list, axis=0).flatten()

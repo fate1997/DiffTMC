@@ -2,12 +2,13 @@ import argparse
 import os
 
 import torch
+import yaml
+from moima.model.gnn.dimenet import DimeNet
 from torch_geometric.loader import DataLoader
 
+from difftmc.context import PropertyContextModel
 from difftmc.data import TMCDataset
 from difftmc.exp.prop import PropPredGVP, train_prop
-from moima.model.gnn.dimenet import DimeNet
-from difftmc.context import PropertyContextModel
 
 
 def parse_args():
@@ -50,8 +51,11 @@ def main():
         device=torch.device('cuda' if torch.cuda.is_available() else 'cpu'),
     )
     
-    # 3. Train model
+    # 4. Train model
     os.makedirs(args.out_dir, exist_ok=True)
+    with open(os.path.join(args.out_dir, 'config.yaml'), 'w') as f:
+        yaml.dump(args, f)
+    
     train_prop(
         model=prop_model,
         context_model=context_model,
