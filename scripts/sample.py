@@ -80,6 +80,9 @@ def sample(
             if 'coordination' in guidance_dict:
                 guidance_dict['coordination']['unique_atom_nums'] = dataset.unique_atom_nums.detach().cpu().tolist()
                 guidance_dict['coordination']['metal'] = metal
+            if 'shape' in guidance_dict:
+                guidance_dict['shape']['unique_atom_nums'] = dataset.unique_atom_nums.detach().cpu().tolist()
+                guidance_dict['shape']['metal'] = metal
             
             for n in num_nodes.tolist():
                 y = torch.zeros((1, len(dataset.label_cols)), dtype=torch.float)
@@ -143,6 +146,8 @@ if __name__ == '__main__':
     parser.add_argument('--coordination-num', '-cn', type=int, default=None)
     parser.add_argument('--coordination-strength', '-coos', type=float, default=None)
     parser.add_argument('--connectivity-strength', '-cons', type=float, default=None)
+    parser.add_argument('--shape', '-sh', type=str, default=None)
+    parser.add_argument('--shape-strength', '-shs', type=float, default=None)
     parser.add_argument('--n-metals', '-nm', type=int, default=100)
     parser.add_argument('--n-samples-per-metal', '-nsm', type=int, default=100)
     args = parser.parse_args()
@@ -156,7 +161,11 @@ if __name__ == '__main__':
             guidance_dict['coordination']['strength'] = args.coordination_strength
     if args.connectivity_strength is not None:
         guidance_dict['connectivity'] = {'strength': args.connectivity_strength}
-
+    if args.shape is not None:
+        guidance_dict['shape'] = {'shape': args.shape}
+        guidance_dict['shape']['shape_strength'] = args.shape_strength
+        guidance_dict['shape']['coord_strength'] = args.coordination_strength
+    
     if args.overwrite or not os.path.exists(args.sample_path):
         samples, dataset = sample(
             model_path=args.model_path, 
