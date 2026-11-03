@@ -1,4 +1,8 @@
-# Diffusion models on Transition Metal Complexes (TMCs)
+# DiffTMC: Structure- and Property-Guided Diffusion Models for Designing Transition Metal Complexes
+
+DiffTMC is a framework for designing transition metal complexes using structure- and property-guided diffusion models. It can generate transition metal complexes with specified structural constraints, including connectivity, coordination number, geometry shape, and symmetry. It can also generate transition metal complexes with specified property constraints.
+
+![DiffTMC](framework.png)
 
 ## Install
 ```bash
