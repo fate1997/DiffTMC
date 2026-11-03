@@ -27,10 +27,32 @@ python ./scripts/prepare_dataset.py --remove-hydrogens --metal {$ALLOWED_METALS}
 
 ### Train
 ```bash
-python ./scripts/train_gvp.py --processed-dir {$PROCESSED_DIR} --out-dir {$OUT_DIR} --timesteps 250
+python ./scripts/train_gvp.py --processed-dir {$PROCESSED_DIR} --out-dir {$OUT_DIR}
 ```
 
 ### Sample
 ```bash
 python ./scripts/sample.py -mp {$MODEL_PATH} -sp {$SAMPLE_PATH} -bs {$BATCH_SIZE} -npd {$NUM_SAMPLE_PER_DATA} -ow {$OVERWRITE} -fnd {$FROM_NODE_DISTR}
 ```
+
+## Evaluation
+### Structural metrics
+```bash
+python ./scripts/evaluate.py --dataset {$PROCESSED_DIR}/train.pt --samples {$SAMPLE_PATH} --save_name {$SAVE_NAME}
+```
+Reports ratio metrics (valence, shape, non-overlap, connectivity), JS distances to the training set (denticity, shape, metal–ligand distances and angles), and validity/uniqueness/novelty. Results are saved to `results/2-metrics/{$SAVE_NAME}.yaml`.
+
+### DFT validation
+Follows the tmQM protocol: GFN2-xTB geometry optimisation, then a TPSSh-D3BJ/def2-SVP single point in ORCA 6.0.1. Requires `xtb` and ORCA. Each script has a matching PBS array script (`scripts/xtb-opt.pbs`, `gap-opt.pbs`, `gap-uks.pbs`) and resumes from where it stopped.
+
+```bash
+# xTB optimisation only: energies before/after, RMSD, bond changes -> xtb_opt.csv
+python ./scripts/opt_xtb.py --sample-path {$SAMPLE_PATH} --workdir {$WORKDIR}
+
+# HOMO-LUMO gap, lowest-spin assumption (singlet/doublet) -> values.txt
+python ./scripts/opt_gap.py --sample-path {$SAMPLE_PATH} --index-file {$INDEX_FILE} --workdir {$WORKDIR}
+
+# HOMO-LUMO gap with spin-state scan + unrestricted DFT (recommended) -> states.csv, ground_state.csv
+python ./scripts/uks_gap.py --sample-path {$SAMPLE_PATH} --index-file {$INDEX_FILE} --workdir {$WORKDIR}
+```
+Add `--nchunks N --chunk ${PBS_ARRAY_INDEX}` to split across array tasks, and run again with `--collect --workdir {$WORKDIR}` to merge the results.

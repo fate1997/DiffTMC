@@ -1,6 +1,7 @@
 import argparse
 import datetime
 import os
+import shutil
 import subprocess
 import time
 from typing import Literal
@@ -17,11 +18,12 @@ class ORCARunner:
     def __init__(
         self,
         workdir: str = './orca-runs/',
-        jobtype: Literal['SP', 'OPT'] = 'SP',
-        functional: str = 'TPSSh',
-        basis: str = 'def2-TZVP',
-        dispersion: str = 'd4',
-        converge_threshold: str='TightSCF',
+        jobtype: Literal['SP', 'OPT'] = 'SP',          # tmQM: single point on GFN2-xTB geometries
+        functional: str = 'TPSSh',                     # tmQM functional
+        basis: str = 'def2-SVP',                       # tmQM basis (was def2-TZVP)
+        dispersion: str = 'd3bj',                      # tmQM dispersion: D3 with BJ damping (was d4)
+        grid: str = 'DefGrid3',                        # densest ORCA 6 preset ~ Gaussian ultrafine (99,590)
+        converge_threshold: str = 'TightSCF',
         nprocs: int = 1,
         scf_maxiter: int = 500,
     ):
@@ -29,15 +31,16 @@ class ORCARunner:
         self.workdir = os.path.abspath(workdir)
         logger.add(os.path.join(self.workdir, 'orca.log'))
         logger.info(f"ORCA runner initialized with workdir: {self.workdir}")
-        
+
         self.jobtype = jobtype
         self.functional = functional
         self.basis = basis
         self.dispersion = dispersion
+        self.grid = grid
         self.converge_threshold = converge_threshold
         self.nprocs = nprocs
         self.scf_maxiter = scf_maxiter
-    
+
     def cal_hl_gap(
         self,
         xyz_path: str,
@@ -53,7 +56,7 @@ class ORCARunner:
         except Exception as e:
             logger.error(f"{xyz_path} Error: {e}")
             return None, None
-    
+
     def prepare_inp(
         self,
         name: str,
@@ -63,8 +66,8 @@ class ORCARunner:
     ) -> str:
         inp_path = os.path.join(self.workdir, name, "orca.in")
         with open(inp_path, 'w') as f:
-            # 1. Method
-            lot = f"{self.functional} {self.dispersion} {self.basis}"
+            # 1. Method line: functional + dispersion + basis + grid + jobtype + SCF threshold
+            lot = f"{self.functional} {self.dispersion} {self.basis} {self.grid}"
             method_line = f"! {lot} {self.jobtype} {self.converge_threshold}"
             f.write(f"{method_line}\n\n")
             # 2. SCF Block
@@ -75,7 +78,7 @@ class ORCARunner:
             f.write(f'%base "{name}"\n\n')
             f.write(f"* xyzfile {charge} {multiplicity} {xyz_path}\n")
         return inp_path
-    
+
     def run(
         self,
         xyz_path: str,
@@ -89,12 +92,15 @@ class ORCARunner:
             name = f"{os.path.basename(xyz_path).split('.')[0]}-{self.jobtype}-{timestamp}"
         job_dir = os.path.join(self.workdir, name)
         os.makedirs(job_dir, exist_ok=True)
-        
+
         inp_path = self.prepare_inp(name, xyz_path, charge, multiplicity)
         out_path = os.path.join(job_dir, "orca.out")
         err_path = os.path.join(job_dir, "orca.err")
-        cmd = f"orca {inp_path} > {out_path} 2> {err_path}"
-        
+        # ORCA requires its FULL executable path for parallel (nproc > 1) runs;
+        # a bare "orca" only works for serial jobs.
+        orca_exe = shutil.which("orca") or "orca"
+        cmd = f"{orca_exe} {inp_path} > {out_path} 2> {err_path}"
+
         env = os.environ.copy()
         env["OMP_NUM_THREADS"] = str(self.nprocs)
         process = subprocess.run(
@@ -111,7 +117,7 @@ class ORCARunner:
             stdout=process.stdout,
             stderr=process.stderr,
         )
-        
+
         if result.returncode == 0:
             msg = f"Successfully finished."
         else:
@@ -202,21 +208,50 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--sample-path', type=str, required=True)
     parser.add_argument('--n-cpu', type=int, default=1)
+    parser.add_argument('--workdir', type=str, default='./orca-runs-rerun/')
+    parser.add_argument('--from-index', type=int, default=0)
+    # Spin handling:
+    #   --force-singlet  -> multiplicity = 1 for every complex (strict tmQM consistency:
+    #                       tmQM computed all properties for the closed-shell singlet state)
+    #   default (omit)   -> multiplicity taken from the sample (physically more reasonable
+    #                       for open-shell d-metal complexes, but diverges from tmQM labels)
+    parser.add_argument('--force-singlet', action='store_true',
+                        help='Force closed-shell singlet (multiplicity=1) to match tmQM exactly.')
     args = parser.parse_args()
     samples = torch.load(args.sample_path, map_location='cpu')
-    for i, sample in enumerate(samples):
-        runner = ORCARunner(nprocs=args.n_cpu)
+    # Build the runner once: ORCARunner.__init__ registers a loguru file sink,
+    # so constructing it every iteration leaks sinks and multiplies every log
+    # line by the iteration count.
+    runner = ORCARunner(nprocs=args.n_cpu, workdir=args.workdir)
+    for i, sample in enumerate(samples[args.from_index:]):
         sample: TMC
-        if not filter_sample(sample, f"{i}"):
+        if not filter_sample(sample, f"{i+args.from_index}"):
             continue
-        
+
         xyz_dir = os.path.join(runner.workdir, f"xyz")
         os.makedirs(xyz_dir, exist_ok=True)
         xyz_path = os.path.join(xyz_dir, f"{i}.xyz")
         sample.write(xyz_path)
-        charge = int(sample.y[1].item())
-        
-        hl_gap_a, hl_gap_b = runner.cal_hl_gap(xyz_path, charge=charge)
+        # Charge is stored in the last label column (see scripts/sample.py:
+        # `y[:, -1] = charge_value`); y[1] is a property column and is always 0.
+        charge = int(round(sample.y.flatten()[-1].item()))
+
+        # Electron count must match multiplicity parity: a singlet (mult=1)
+        # needs an even electron count, otherwise ORCA aborts with
+        # "multiplicity is odd and number of electrons is odd -> impossible".
+        n_elec = int(sample.atom_num.sum().item()) - charge
+        parity_mult = 1 if n_elec % 2 == 0 else 2
+        if args.force_singlet and parity_mult == 1:
+            # Closed-shell singlet only where it is physically possible.
+            multiplicity = 1
+        else:
+            # Lowest-spin state consistent with parity: singlet for even,
+            # doublet for odd electron counts.
+            multiplicity = parity_mult
+
+        hl_gap_a, hl_gap_b = runner.cal_hl_gap(
+            xyz_path, charge=charge, multiplicity=multiplicity
+        )
         if hl_gap_a is None or hl_gap_b is None:
             continue
         with open(os.path.join(runner.workdir, f"HOMO-LUMO-GAP.txt"), "a") as f:
