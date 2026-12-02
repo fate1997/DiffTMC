@@ -35,9 +35,18 @@ python ./scripts/train_gvp.py --processed-dir {$PROCESSED_DIR} --out-dir {$OUT_D
 ```
 
 ### Sample
+Pretrained models:
+- [HL-gap conditioned model](https://drive.google.com/file/d/1JV0_V8y2udcqLXH8HSIkEcqq2asR2yQc/view?usp=sharing)
+- [Unconditional model](https://drive.google.com/file/d/1vfSVO5iln9hmeQ2pRH9XMdSOaGc8CcDG/view?usp=sharing)
+
 ```bash
-python ./scripts/sample.py -mp {$MODEL_PATH} -sp {$SAMPLE_PATH} -bs {$BATCH_SIZE} -npd {$NUM_SAMPLE_PER_DATA} -ow {$OVERWRITE} -fnd {$FROM_NODE_DISTR}
+# Without property conditioning
+python ./scripts/sample.py -mp {$MODEL_PATH} -dp {$PROCESSED_DIR}/train.pt -sp {$SAMPLE_PATH} -bs {$BATCH_SIZE} -fnd -nm {$NUM_METALS} -nsm {$NUM_SAMPLES_PER_METAL}
+
+# With HL-gap conditioning: target gaps (Hartree) drawn uniformly from [PROP_MIN, PROP_MAX]
+python ./scripts/sample.py -mp {$MODEL_PATH} -dp {$PROCESSED_DIR}/train.pt -sp {$SAMPLE_PATH} -bs {$BATCH_SIZE} -fnd -nm {$NUM_METALS} -nsm {$NUM_SAMPLES_PER_METAL} -pmin {$PROP_MIN} -pmax {$PROP_MAX}
 ```
+`-fnd` draws the metal and complex size from the training distribution in `-dp`, giving `NUM_METALS × NUM_SAMPLES_PER_METAL` samples.
 
 ## Evaluation
 ### Structural metrics
