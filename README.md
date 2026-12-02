@@ -48,6 +48,21 @@ python ./scripts/sample.py -mp {$MODEL_PATH} -dp {$PROCESSED_DIR}/train.pt -sp {
 ```
 `-fnd` draws the metal and complex size from the training distribution in `-dp`, giving `NUM_METALS × NUM_SAMPLES_PER_METAL` samples.
 
+Structure-guided sampling works with either model. Coordination and shape guidance also need a single metal, given as its negative atomic number in `-nm` (e.g. `-nm -26` for Fe). Guidance flags can be combined.
+```bash
+# Connectivity
+python ./scripts/sample.py -mp {$MODEL_PATH} -dp {$PROCESSED_DIR}/train.pt -sp {$SAMPLE_PATH} -bs 1 -fnd -nm {$NUM_METALS} -nsm {$NUM_SAMPLES_PER_METAL} -cons {$CONNECTIVITY_STRENGTH}
+
+# Coordination number
+python ./scripts/sample.py -mp {$MODEL_PATH} -dp {$PROCESSED_DIR}/train.pt -sp {$SAMPLE_PATH} -bs 1 -fnd -nm -{$METAL_ATOMIC_NUM} -nsm {$NUM_SAMPLES_PER_METAL} -cn {$COORD_NUM} -coos {$COORD_STRENGTH}
+
+# Geometry shape, e.g. 'tetrahedral', 'square planar', 'octahedral' (see difftmc/guidance/shape.py)
+python ./scripts/sample.py -mp {$MODEL_PATH} -dp {$PROCESSED_DIR}/train.pt -sp {$SAMPLE_PATH} -bs 1 -fnd -nm -{$METAL_ATOMIC_NUM} -nsm {$NUM_SAMPLES_PER_METAL} -sh {$SHAPE} -shs {$SHAPE_STRENGTH} -coos {$COORD_STRENGTH}
+
+# Point-group symmetry: C_n, D_n, C_s or C_i (e.g. C_2)
+python ./scripts/sample.py -mp {$MODEL_PATH} -dp {$PROCESSED_DIR}/train.pt -sp {$SAMPLE_PATH} -bs 1 -fnd -nm {$NUM_METALS} -nsm {$NUM_SAMPLES_PER_METAL} -sg {$POINT_GROUP}
+```
+
 ## Evaluation
 ### Structural metrics
 ```bash
