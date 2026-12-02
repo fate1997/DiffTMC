@@ -37,7 +37,7 @@ python ./scripts/train_gvp.py --processed-dir {$PROCESSED_DIR} --out-dir {$OUT_D
 ### Sample
 Pretrained models:
 - [HL-gap conditioned model](https://drive.google.com/file/d/1JV0_V8y2udcqLXH8HSIkEcqq2asR2yQc/view?usp=sharing)
-- [Unconditional model](https://drive.google.com/file/d/1vfSVO5iln9hmeQ2pRH9XMdSOaGc8CcDG/view?usp=sharing)
+- [Unconditional model](https://drive.google.com/file/d/1jWKmvHoGYiC3atVuxivHHePog5weslGu/view?usp=sharing)
 
 ```bash
 # Without property conditioning
